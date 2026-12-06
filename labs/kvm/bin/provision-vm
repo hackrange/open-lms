@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+#
+# provision-vm - create and boot a disposable Rocky/Alma VM for a Red Hat lab or
+# performance exam, and print a JSON descriptor of it for the broker/LMS.
+#
+# Usage:
+#   provision-vm --name NAME [--ram MB] [--vcpus N] [--root-gb G]
+#                [--data-disks N] [--data-size G] [--exam EXAM_ID]
+#
+# --exam takes the disk layout and time limit from labs/kvm/exams/<EXAM_ID>.json.
+#
+# Author: Tim Rice
+set -euo pipefail
+
+CONF="${LMS_KVM_CONF:-/opt/lms-kvm/etc/kvm-lab.conf}"
+[ -f "$CONF" ] && . "$CONF"
+BASE="${LMS_KVM_BASE:-/opt/lms-kvm}"
+GOLD="${LMS_KVM_GOLD:?golden image not set; run deploy_kvm_node.sh}"
+NET="${LMS_KVM_NET:-labnet-rh}"
+VIRT_TYPE="${LMS_KVM_VIRT_TYPE:-kvm}"
+OSV="${LMS_KVM_OSVARIANT:-rocky10}"
+EXAM_DIR="${LMS_KVM_EXAM_DIR:-$BASE/exams}"
+
+NAME=""; RAM=2048; VCPUS=2; ROOT_GB=15; DATA_DISKS=0; DATA_SIZE=2; EXAM=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --name) NAME="$2"; shift 2;;
+        --ram) RAM="$2"; shift 2;;
+        --vcpus) VCPUS="$2"; shift 2;;
+        --root-gb) ROOT_GB="$2"; shift 2;;
+        --data-disks) DATA_DISKS="$2"; shift 2;;
+        --data-size) DATA_SIZE="$2"; shift 2;;
+        --exam) EXAM="$2"; shift 2;;
+        *) echo "unknown arg: $1" >&2; exit 1;;
+    esac
+done
+[ -n "$NAME" ] || { echo "--name is required" >&2; exit 1; }
+# Used as the libvirt domain and in file names.
+NAME="$(printf '%s' "$NAME" | tr -cd 'A-Za-z0-9_-' | cut -c1-40)"
+TIME_LIMIT=0
+
+if [ -n "$EXAM" ]; then
+    EXAM_JSON="$EXAM_DIR/${EXAM}.json"
+    [ -f "$EXAM_JSON" ] || { echo "exam not found: $EXAM_JSON" >&2; exit 1; }
+    DATA_DISKS="$(jq -r '.data_disks // 0' "$EXAM_JSON")"
+    DATA_SIZE="$(jq -r '.data_size_gb // 2' "$EXAM_JSON")"
+    TIME_LIMIT="$(jq -r '.time_limit_minutes // 0' "$EXAM_JSON")"
+fi
+
+OVER="$BASE/overlays/${NAME}.qcow2"
+SEEDISO="$BASE/seeds/${NAME}-seed.iso"
+GRADER_KEY="$BASE/etc/grader_key"
+
+# --- grader keypair (created once) ------------------------------------------
+if [ ! -f "$GRADER_KEY" ]; then
+    ( umask 077; ssh-keygen -t ed25519 -N '' -f "$GRADER_KEY" -C 'lms-exam-grader' >/dev/null )
+fi
+GRADER_PUB="$(cat "${GRADER_KEY}.pub")"
+
+# --- overlay (copy-on-write clone of the golden image) ----------------------
+rm -f "$OVER"
+qemu-img create -q -f qcow2 -F qcow2 -b "$GOLD" "$OVER" >/dev/null
+qemu-img resize -q "$OVER" "${ROOT_GB}G" >/dev/null   # cloud-init grows the root fs to fit
+
+DISK_ARGS=(--disk "path=$OVER,format=qcow2,bus=virtio")
+DATADISK_FILES=()
+i=0
+while [ "$i" -lt "$DATA_DISKS" ]; do
+    D="$BASE/overlays/${NAME}-data$i.qcow2"
+    qemu-img create -q -f qcow2 "$D" "${DATA_SIZE}G" >/dev/null
+    DISK_ARGS+=(--disk "path=$D,format=qcow2,bus=virtio")
+    DATADISK_FILES+=("$D")
+    i=$((i + 1))
+done
+
+# --- cloud-init seed --------------------------------------------------------
+STUDENT_PW="$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-12)"
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+sed -e "s|@HOSTNAME@|${NAME}.exam.local|g" \
+    -e "s|@STUDENT_PW@|${STUDENT_PW}|g" \
+    -e "s|@GRADER_KEY@|${GRADER_PUB}|g" \
+    "$BASE/etc/user-data.tmpl" > "$WORK/user-data"
+sed -e "s|@HOSTNAME@|${NAME}.exam.local|g" \
+    "$BASE/etc/meta-data.tmpl" > "$WORK/meta-data"
+cloud-localds "$SEEDISO" "$WORK/user-data" "$WORK/meta-data"
+
+# --- boot it ----------------------------------------------------------------
+virt-install \
+    --name "$NAME" \
+    --memory "$RAM" --vcpus "$VCPUS" \
+    --virt-type "$VIRT_TYPE" \
+    --os-variant "$OSV" \
+    --import \
+    "${DISK_ARGS[@]}" \
+    --disk "path=$SEEDISO,device=cdrom" \
+    --network "network=$NET,model=virtio" \
+    --graphics none --noautoconsole --autoconsole none \
+    --quiet >/dev/null 2>&1 \
+  || virt-install \
+    --name "$NAME" --memory "$RAM" --vcpus "$VCPUS" --virt-type "$VIRT_TYPE" \
+    --os-variant generic --import "${DISK_ARGS[@]}" \
+    --disk "path=$SEEDISO,device=cdrom" \
+    --network "network=$NET,model=virtio" \
+    --graphics none --noautoconsole --autoconsole none --quiet >/dev/null 2>&1
+
+# --- wait for an IP (guest agent first, then DHCP lease) --------------------
+IP=""
+for _ in $(seq 1 60); do
+    IP="$(virsh -q domifaddr "$NAME" --source agent 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | grep -v '^127' | head -1)"
+    [ -z "$IP" ] && IP="$(virsh -q domifaddr "$NAME" --source lease 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)"
+    [ -n "$IP" ] && break
+    sleep 3
+done
+
+jq -n \
+    --arg name "$NAME" \
+    --arg ip "${IP:-}" \
+    --arg su "student" \
+    --arg sp "$STUDENT_PW" \
+    --arg gu "grader" \
+    --arg gk "$GRADER_KEY" \
+    --arg exam "$EXAM" \
+    --argjson port 22 \
+    --argjson tl "${TIME_LIMIT:-0}" \
+    --argjson dd "$DATA_DISKS" \
+    '{name:$name, ip:$ip, ssh_port:$port, student_user:$su, student_pass:$sp,
+      grader_user:$gu, grader_key:$gk, exam:$exam, time_limit_minutes:$tl,
+      data_disks:$dd, ready:($ip|length>0)}'

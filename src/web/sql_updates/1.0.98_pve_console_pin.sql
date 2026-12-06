@@ -1,0 +1,11 @@
+-- =============================================================================
+-- 1.0.98  Certificate pin for the Proxmox console
+-- Author: Tim Rice
+--
+-- The exam console is proxied from the LMS straight to the Proxmox server.
+-- Proxmox normally presents a certificate from its own private authority, so
+-- the proxy cannot check it against the public ones.  This holds the SHA-256
+-- fingerprint of that certificate; the proxy then accepts only it.  Without a
+-- fingerprint the Proxmox certificate must be signed by a public authority.
+-- =============================================================================
+ALTER TABLE pve_nodes ADD COLUMN IF NOT EXISTS console_fingerprint CHAR(64) NULL AFTER tls_fingerprint;

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#
+# teardown-vm - destroy a lab VM created by provision-vm (libvirt backend) and
+# remove its overlay, data disks, and seed.
+#
+# Usage: teardown-vm NAME
+#
+# Author: Tim Rice
+set -euo pipefail
+
+CONF="${LMS_KVM_CONF:-/opt/lms-kvm/etc/kvm-lab.conf}"
+[ -f "$CONF" ] && . "$CONF"
+BASE="${LMS_KVM_BASE:-/opt/lms-kvm}"
+
+NAME="${1:-}"
+[ -n "$NAME" ] || { echo "usage: teardown-vm NAME" >&2; exit 1; }
+NAME="$(printf '%s' "$NAME" | tr -cd 'A-Za-z0-9_-' | cut -c1-40)"
+
+if virsh dominfo "$NAME" >/dev/null 2>&1; then
+    virsh destroy "$NAME" >/dev/null 2>&1 || true
+    # Our own disk files are removed below; only undefine the domain + nvram here.
+    virsh undefine "$NAME" --nvram >/dev/null 2>&1 || virsh undefine "$NAME" >/dev/null 2>&1 || true
+fi
+
+rm -f "$BASE/overlays/${NAME}.qcow2" \
+      "$BASE/overlays/${NAME}"-data*.qcow2 \
+      "$BASE/seeds/${NAME}-seed.iso"
+
+echo "torn down: $NAME"

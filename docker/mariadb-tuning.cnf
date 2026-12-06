@@ -1,0 +1,20 @@
+# =============================================================================
+# LMS Platform - MariaDB tuning
+# Author: Tim Rice
+# =============================================================================
+[mysqld]
+bind-address = 127.0.0.1
+character-set-server = utf8mb4
+collation-server = utf8mb4_unicode_ci
+
+max_allowed_packet = 256M
+innodb_buffer_pool_size = 512M
+innodb_file_per_table = 1
+innodb_flush_log_at_trx_commit = 1
+
+# Media metadata rows are small; content lives on the persistent volume.
+max_connections = 100
+
+# Nothing in the application loads data from client-side files, so the server
+# refuses LOAD DATA LOCAL outright rather than leave the feature available.
+local_infile = 0

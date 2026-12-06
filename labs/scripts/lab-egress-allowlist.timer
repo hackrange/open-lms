@@ -1,0 +1,11 @@
+[Unit]
+Description=Re-assert the filtered lab egress allowlist
+
+[Timer]
+# Docker can drop our jump when it rewrites its chains, so re-assert often.
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

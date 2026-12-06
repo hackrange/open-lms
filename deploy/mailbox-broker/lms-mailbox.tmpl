@@ -1,0 +1,10 @@
+# LMS mailbox broker, included from the HTTPS server block on the mail server.
+# Only the LMS's egress address may reach it; the broker also requires its token.
+location /lms-mailbox/ {
+    allow LMS_SOURCE_IP;
+    deny all;
+    client_max_body_size 512k;
+    proxy_pass http://127.0.0.1:7795/;
+    proxy_set_header Host $host;
+    proxy_read_timeout 60s;
+}

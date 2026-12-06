@@ -1,0 +1,62 @@
+# Zulip for OpenLMS course chat (chat.example.com).
+# Author: Tim Rice
+#
+# Override for docker-zulip 12.3-0's unchanged compose.yaml. Secrets come
+# from .env next to this file. Run from this directory:
+#
+#   docker compose -p zulip up -d
+#
+# TLS ends at the load balancers, which reach Zulip over HTTP on port 8090.
+
+secrets:
+  zulip__postgres_password:
+    environment: "ZULIP__POSTGRES_PASSWORD"
+  zulip__memcached_password:
+    environment: "ZULIP__MEMCACHED_PASSWORD"
+  zulip__rabbitmq_password:
+    environment: "ZULIP__RABBITMQ_PASSWORD"
+  zulip__redis_password:
+    environment: "ZULIP__REDIS_PASSWORD"
+  zulip__secret_key:
+    environment: "ZULIP__SECRET_KEY"
+  zulip__email_password:
+    environment: "ZULIP__EMAIL_PASSWORD"
+  # LMS: Integrations, Chat, Generate bridge token
+  openlms_bridge_token:
+    environment: "OPENLMS_BRIDGE_TOKEN"
+  # Shared with the LMS for one-click sign-in (JWT).
+  openlms_jwt_key:
+    environment: "OPENLMS_JWT_KEY"
+
+services:
+  zulip:
+    build: !reset null
+    # HTTP only, for the load balancers.
+    ports: !override
+      - "8090:80"
+    # Branding. A file mount never sees an edit, so only the stub is one.
+    # Apply an edit with: docker exec zulip-zulip-1 nginx -s reload
+    volumes:
+      - "./branding/app.d-openlms.conf:/etc/nginx/zulip-include/app.d/OpenLMS.conf:ro"
+      - "./branding/nginx:/etc/zulip-openlms-nginx:ro"
+      - "./branding/static:/etc/zulip-openlms/static:ro"
+      # LMS bridge. Restart the container after editing either file.
+      - "./bridge:/etc/zulip-openlms-bridge:ro"
+      - "./bridge/supervisor.conf:/etc/supervisor/conf.d/openlms-bridge.conf:ro"
+    secrets:
+      - openlms_bridge_token
+      - openlms_jwt_key
+    environment:
+      SETTING_EXTERNAL_HOST: "chat.example.com"
+      SETTING_ZULIP_ADMINISTRATOR: "${ZULIP_ADMIN_EMAIL}"
+      LMS_SYNC_URL: "https://lms.example.com/api/chat-sync.php"
+      # Trust X-Forwarded-For only from these.
+      LOADBALANCER_IPS: "203.0.113.184,198.51.100.110,10.0.77.0/24"
+      ZULIP_AUTH_BACKENDS: "EmailAuthBackend"
+      # Zulip sends no email. A named backend also hides the email banner.
+      SETTING_EMAIL_BACKEND: "django.core.mail.backends.dummy.EmailBackend"
+      # Mobile push. Needs a one-time `manage.py register_server`.
+      SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS: "True"
+      # One-click sign-in from the LMS; the key is read from the secret file.
+      ZULIP_CUSTOM_SETTINGS: |
+        JWT_AUTH_KEYS = {"": {"key": open("/run/secrets/openlms_jwt_key").read().strip(), "algorithms": ["HS256"]}}

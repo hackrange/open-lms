@@ -1,0 +1,14 @@
+[Unit]
+# Runs after Docker (it reads the lab networks) and again on the timer.
+Description=Lab node guard firewall
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=LAB_GUARD_QUIET=1
+ExecStart=/usr/local/sbin/lab-node-guard.sh
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target

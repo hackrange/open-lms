@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+#
+# grade-exam - score a performance-exam VM by SSHing in and checking each task.
+#
+# Pipes each task's `check` script to the VM over SSH and runs it as root
+# (exit 0 = points earned), then prints a JSON scorecard for the LMS.
+#
+# Usage:
+#   grade-exam --target IP --key /path/grader_key [--user grader] \
+#              --exam /path/exam.json [--pretty]
+#
+# Author: Tim Rice
+set -euo pipefail
+
+TARGET=""; KEY=""; USER="grader"; EXAM=""; PRETTY=0; JUMP=""; REBOOT=0; HOSTKEY=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --target) TARGET="$2"; shift 2;;
+        --key) KEY="$2"; shift 2;;
+        --user) USER="$2"; shift 2;;
+        --exam) EXAM="$2"; shift 2;;
+        --jump) JUMP="$2"; shift 2;;   # ProxyJump host, e.g. root@pve1:7722
+        --hostkey) HOSTKEY="$2"; shift 2;;  # "<type> <base64>": the only host key accepted
+        --reboot) REBOOT=1; shift;;    # reboot the VM before grading (real-exam style)
+        --pretty) PRETTY=1; shift;;
+        *) echo "unknown arg: $1" >&2; exit 1;;
+    esac
+done
+[ -n "$TARGET" ] && [ -n "$KEY" ] && [ -n "$EXAM" ] || {
+    echo "usage: grade-exam --target IP --key KEY --exam exam.json [--user grader] [--jump host] [--pretty]" >&2; exit 1; }
+[ -f "$EXAM" ] || { echo "exam file not found: $EXAM" >&2; exit 1; }
+
+# --jump tunnels every SSH check through a jump host.
+# --hostkey pins the VM's host key; without it the key is not checked.
+if [ -n "$HOSTKEY" ]; then
+    [[ "$TARGET" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "--hostkey needs an IPv4 --target" >&2; exit 1; }
+    [ "${#HOSTKEY}" -ge 60 ] && [ "${#HOSTKEY}" -le 1000 ] \
+        && [[ "$HOSTKEY" =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/]+={0,2}$ ]] \
+        || { echo "--hostkey is not an SSH public key" >&2; exit 1; }
+    KNOWN="$(mktemp)"
+    trap 'rm -f "$KNOWN"' EXIT
+    printf '%s %s\n' "$TARGET" "$HOSTKEY" > "$KNOWN"
+    SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN"
+         -o GlobalKnownHostsFile=/dev/null -o "HostKeyAlgorithms=${HOSTKEY%% *}"
+         -o CheckHostIP=no -o ConnectTimeout=15 -o LogLevel=ERROR)
+else
+    SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+         -o ConnectTimeout=15 -o LogLevel=ERROR)
+fi
+[ -n "$JUMP" ] && SSH+=(-o "ProxyJump=$JUMP")
+SSH+=("${USER}@${TARGET}")
+
+# Run one check script (from stdin) on the VM as root; return its exit code.
+run_check() {
+    printf '%s\n' "$1" | "${SSH[@]}" 'sudo bash -s' >/dev/null 2>&1
+}
+
+# --reboot: reboot before grading, as the real exam does, so changes that are
+# not persistent fail.
+if [ "$REBOOT" = 1 ]; then
+    "${SSH[@]}" 'sudo systemctl reboot' >/dev/null 2>&1 || true
+    sleep 20                              # let it begin shutting down
+    up=0
+    for _ in $(seq 1 50); do              # up to ~5 min for it to return
+        if "${SSH[@]}" -o ConnectTimeout=8 'true' >/dev/null 2>&1; then up=1; break; fi
+        sleep 6
+    done
+    if [ "$up" != 1 ]; then
+        echo '{"error":"the VM did not come back after the pre-grading reboot"}'
+        exit 1
+    fi
+    # SSH answers early in boot; wait for systemd to finish, or a service still
+    # starting reads as inactive.
+    for _ in $(seq 1 20); do              # up to ~1 min for boot to complete
+        # non-zero for "starting"/"degraded"; || true keeps set -e quiet
+        s="$("${SSH[@]}" 'systemctl is-system-running' 2>/dev/null || true)"
+        case "$s" in running|degraded) break;; esac
+        sleep 3
+    done
+    sleep 3
+fi
+
+# Stop if the VM cannot be reached, rather than score every task zero.
+if ! "${SSH[@]}" 'true' >/dev/null 2>&1; then
+    echo "could not open an SSH session to the exam VM (unreachable, or its host key is not the recorded one)" >&2
+    exit 1
+fi
+
+EXAM_ID="$(jq -r '.id' "$EXAM")"
+EXAM_TITLE="$(jq -r '.title' "$EXAM")"
+PASS_PCT="$(jq -r '.pass_percent // 70' "$EXAM")"
+N="$(jq '.tasks | length' "$EXAM")"
+
+results='[]'
+total=0
+earned=0
+i=0
+while [ "$i" -lt "$N" ]; do
+    id="$(jq -r ".tasks[$i].id" "$EXAM")"
+    title="$(jq -r ".tasks[$i].title" "$EXAM")"
+    points="$(jq -r ".tasks[$i].points" "$EXAM")"
+    check="$(jq -r ".tasks[$i].check" "$EXAM")"
+    total=$((total + points))
+    if run_check "$check"; then
+        got="$points"; ok=true
+    else
+        got=0; ok=false
+    fi
+    earned=$((earned + got))
+    results="$(jq -c \
+        --arg id "$id" --arg title "$title" \
+        --argjson points "$points" --argjson got "$got" --argjson ok "$ok" \
+        '. += [{id:$id, title:$title, points:$points, earned:$got, passed:$ok}]' \
+        <<<"$results")"
+    i=$((i + 1))
+done
+
+pct=0
+[ "$total" -gt 0 ] && pct=$(( earned * 100 / total ))
+passed=false
+[ "$pct" -ge "$PASS_PCT" ] && passed=true
+
+jq -n \
+    --arg exam "$EXAM_ID" --arg title "$EXAM_TITLE" \
+    --argjson total "$total" --argjson earned "$earned" \
+    --argjson pct "$pct" --argjson pass_pct "$PASS_PCT" \
+    --argjson passed "$passed" --argjson tasks "$results" \
+    '{exam:$exam, title:$title, points_total:$total, points_earned:$earned,
+      percent:$pct, pass_percent:$pass_pct, passed:$passed, tasks:$tasks}' \
+    | if [ "$PRETTY" = 1 ]; then jq .; else cat; fi

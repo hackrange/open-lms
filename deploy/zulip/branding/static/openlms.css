@@ -1,0 +1,80 @@
+/*
+ * OpenLMS colors for Zulip's sign-in and sign-up pages.
+ * Author: Tim Rice
+ *
+ * Loaded on every Zulip page; rules are scoped to .portico-container
+ * (login, signup, password reset) unless noted. Selectors are from Zulip 12
+ * and may need a look after a major upgrade.
+ */
+body:has(.portico-container) {
+  --color-action-button: #d71105;
+  --color-action-button-hover: #b80e04;
+  --color-action-button-active: #990c03;
+  --color-action-button-subtle-hover: #fde8e7;
+  --color-action-button-subtle-active: #fbc6c3;
+  --color-link: #d71105;
+  --color-link-hover: #990c03;
+  --color-link-portico-auth: #d71105;
+  --color-link-portico-auth-hover: #990c03;
+  --color-background-gradient-start: #0e0e0e;
+  --color-background-gradient-end: #3a3a3a;
+}
+
+/* Header logo */
+body:has(.portico-container) .portico-header .brand.logo .brand-logo {
+  display: none;
+}
+body:has(.portico-container) .portico-header .brand.logo a {
+  display: inline-block;
+  width: 190px;
+  height: 40px;
+  background: url("/openlms-theme/openlms-logo-day.png") left center / contain no-repeat;
+}
+
+/* Footer */
+body:has(.portico-container) #footer {
+  background-color: #0e0e0e;
+  color: #bfbfbf;
+}
+body:has(.portico-container) #footer a {
+  color: #ffffff;
+}
+body:has(.portico-container) #footer a:hover,
+body:has(.portico-container) #footer a:focus {
+  color: #f05d54;
+}
+
+/* Zulip's fixed 503px row makes the login page scroll sideways on a phone. */
+body:has(.portico-container) .forgot-password-container {
+  width: auto;
+  max-width: 100%;
+}
+body:has(.portico-container) .login-page-container.white-box {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* No signup: accounts come from the LMS. */
+body:has(.portico-container) .top-links a[href="/register/"],
+body:has(.portico-container) .signup-link-wrapper,
+body:has(.portico-container) .or:has(+ .signup-link-wrapper) {
+  display: none !important;
+}
+
+/* Red focus ring */
+body:has(.portico-container) .new-style .input-box input:focus,
+body:has(.portico-container) .new-style .input-box select:focus {
+  border-color: #d71105;
+  box-shadow: 0 0 0 1px #d71105;
+}
+
+/* Chat app, not the sign-in pages: replace the Password setting with a
+   pointer to the LMS, which owns passwords. */
+div:has(> label[for="change_password"]) > * {
+  display: none !important;
+}
+div:has(> label[for="change_password"])::after {
+  content: "Password: the same as your LMS password. To change it, use your profile page in the LMS.";
+  display: block;
+  color: var(--color-text-settings-field-hint, #666);
+}

@@ -1,0 +1,49 @@
+# =============================================================================
+# LMS Platform - scheduled jobs
+# Author: Tim Rice
+# Installed as /etc/cron.d/lms. Times are UTC.
+# =============================================================================
+CRON_TZ=UTC
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Nightly database dump. Log to /var/log: root must not append to a path
+# the web user controls.
+0 2 * * * root /usr/local/bin/lms-db-backup.sh >> /var/log/lms-backup.log 2>&1
+
+# Email queue and token cleanup, every 15 seconds. flock -n stops passes
+# from overlapping (here and below).
+* * * * * www-data /usr/bin/flock -n /run/lock/lms-queue.lock /usr/bin/php /var/www/html/cron/process-queue.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 15; /usr/bin/flock -n /run/lock/lms-queue.lock /usr/bin/php /var/www/html/cron/process-queue.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 30; /usr/bin/flock -n /run/lock/lms-queue.lock /usr/bin/php /var/www/html/cron/process-queue.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 45; /usr/bin/flock -n /run/lock/lms-queue.lock /usr/bin/php /var/www/html/cron/process-queue.php >> /persistent/logs/cron.log 2>&1
+
+# Lesson PDFs
+*/2 * * * * www-data /usr/bin/flock -n /run/lock/lms-pdf.lock /usr/local/bin/lms-build-lesson-pdfs.sh >> /persistent/logs/cron.log 2>&1
+
+# HLS copies of captioned videos (AirPlay)
+1-59/2 * * * * www-data /usr/bin/flock -n /run/lock/lms-hls.lock /usr/local/bin/lms-build-hls.sh >> /persistent/logs/cron.log 2>&1
+
+# Destroy expired lab containers.
+* * * * * www-data /usr/bin/php /var/www/html/cron/lab-reaper.php >> /persistent/logs/cron.log 2>&1
+
+# Push notifications for new mail and discussion messages (Graph).
+*/2 * * * * www-data /usr/bin/flock -n /run/lock/lms-push.lock /usr/bin/php /var/www/html/cron/push-poll.php >> /persistent/logs/cron.log 2>&1
+# Office 365 unread counts for the sidebar.
+*/2 * * * * www-data /usr/bin/flock -n /run/lock/lms-ms-unread.lock /usr/bin/php /var/www/html/cron/ms-unread.php >> /persistent/logs/cron.log 2>&1
+
+# Read new ModSecurity audit entries into the WAF detection tables.
+*/5 * * * * www-data /usr/bin/flock -n /run/lock/lms-waf-audit.lock /usr/bin/php /var/www/html/cron/waf-ingest-audit.php >> /persistent/logs/cron.log 2>&1
+
+# Student mailboxes and password sync, every 15 seconds. Does nothing until
+# enabled on Integrations > Student Mailboxes.
+* * * * * www-data /usr/bin/flock -n /run/lock/lms-mailbox.lock /usr/bin/php /var/www/html/cron/mailbox-sync.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 15; /usr/bin/flock -n /run/lock/lms-mailbox.lock /usr/bin/php /var/www/html/cron/mailbox-sync.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 30; /usr/bin/flock -n /run/lock/lms-mailbox.lock /usr/bin/php /var/www/html/cron/mailbox-sync.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 45; /usr/bin/flock -n /run/lock/lms-mailbox.lock /usr/bin/php /var/www/html/cron/mailbox-sync.php >> /persistent/logs/cron.log 2>&1
+
+# Backups and restores requested on the Backup page, every 15 seconds.
+* * * * * www-data /usr/bin/flock -n /run/lock/lms-backup.lock /usr/bin/php /var/www/html/cron/backup-worker.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 15; /usr/bin/flock -n /run/lock/lms-backup.lock /usr/bin/php /var/www/html/cron/backup-worker.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 30; /usr/bin/flock -n /run/lock/lms-backup.lock /usr/bin/php /var/www/html/cron/backup-worker.php >> /persistent/logs/cron.log 2>&1
+* * * * * www-data sleep 45; /usr/bin/flock -n /run/lock/lms-backup.lock /usr/bin/php /var/www/html/cron/backup-worker.php >> /persistent/logs/cron.log 2>&1

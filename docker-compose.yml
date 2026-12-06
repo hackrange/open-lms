@@ -1,0 +1,65 @@
+# =============================================================================
+# LMS Platform - Docker Compose
+#
+# Author: Tim Rice
+#
+# Volumes:
+#   - mariadb_data : the live MariaDB data directory
+#   - persistent   : config, branding, uploaded media, and scheduled DB dumps
+#
+# To move to a new server, copy the `persistent` volume and start the same
+# image; the entrypoint restores the latest dump in /persistent/backups.
+# =============================================================================
+services:
+  lms:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lms-platform:latest
+    container_name: lms
+    environment:
+      # Public URL of the instance, written to config.php on first boot.
+      APP_URL: "${APP_URL:-}"
+      # Proxies trusted for X-Forwarded-For: addresses or CIDRs, comma
+      # separated. Empty trusts only a proxy on this host.
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
+      # Separate origin for lab screens, e.g. https://labs.example.org. Must
+      # reach this same container with WebSocket support.
+      LAB_URL: "${LAB_URL:-}"
+    ports:
+      # Loopback only; a reverse proxy terminates TLS in front.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - persistent:/persistent
+      - mariadb_data:/var/lib/mysql
+    networks:
+      - default
+      - guac-net
+      - pve-net
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/auth/login.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  persistent:
+  mariadb_data:
+
+networks:
+  # Created by the live-labs stack (labs/).
+  guac-net:
+    external: true
+
+  # LMS-to-host path for the Proxmox exam broker. Subnet is pinned: the host
+  # firewall and pve_nodes.broker_url name the gateway. LMS only; never
+  # attach a lab container.
+  pve-net:
+    name: pve-net
+    ipam:
+      config:
+        - subnet: 10.100.200.0/24
+          gateway: 10.100.200.1

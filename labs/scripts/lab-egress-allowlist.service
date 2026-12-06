@@ -1,0 +1,13 @@
+[Unit]
+# Runs after Docker (it reads the network's subnet) and again on the timer.
+Description=Filtered lab egress allowlist
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lab-egress-allowlist.sh
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target

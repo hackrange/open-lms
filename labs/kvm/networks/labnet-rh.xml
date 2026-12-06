@@ -1,0 +1,15 @@
+<!-- Isolated NAT network for the Red Hat exam VMs.  Each lab VM gets a DHCP
+     address in @SUBNET@.0/24 and can reach the internet (for dnf) through NAT,
+     but the network is its own bridge, separate from the container lab bridge,
+     so exam VMs are isolated from the rest of the lab estate.
+     Placeholders (@NET_NAME@, @NET_BRIDGE@, @SUBNET@) are filled by deploy_kvm_node.sh. -->
+<network>
+  <name>@NET_NAME@</name>
+  <forward mode='nat'/>
+  <bridge name='@NET_BRIDGE@' stp='on' delay='0'/>
+  <ip address='@SUBNET@.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='@SUBNET@.2' end='@SUBNET@.254'/>
+    </dhcp>
+  </ip>
+</network>

@@ -1,0 +1,17 @@
+# =============================================================================
+# Remote lab-node overlay: publishes the ports the LMS reaches, on top of
+# docker-compose.labs.yml.
+#
+# Only the LMS host may reach these ports.  ufw cannot close ports Docker
+# publishes; scripts/lab-node-guard.sh does.  Both are TLS only:
+#   8443  Guacamole (node guac_base_url and guac_api_url)
+#   9443  the lab broker (node broker_url)
+# NODE_BIND_ADDR (in .env) is the one address they are published on.
+#
+# Author: Tim Rice
+# =============================================================================
+services:
+  guac-tls:
+    ports:
+      - "${NODE_BIND_ADDR:-0.0.0.0}:8443:443"
+      - "${NODE_BIND_ADDR:-0.0.0.0}:9443:9443"

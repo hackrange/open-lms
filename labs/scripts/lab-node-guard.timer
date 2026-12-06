@@ -1,0 +1,11 @@
+[Unit]
+Description=Re-assert the lab node guard firewall
+
+[Timer]
+# Docker can drop our jumps when it rewrites its chains, so re-assert often.
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

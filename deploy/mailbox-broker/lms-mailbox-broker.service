@@ -1,0 +1,29 @@
+[Unit]
+Description=LMS mailbox broker (creates and syncs student mailboxes in iRedMail)
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/lms-mailbox-broker.env
+ExecStart=/usr/bin/python3 -I /opt/lms-mailbox-broker/mailbox-broker.py
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

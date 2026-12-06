@@ -1,0 +1,36 @@
+{
+  "id": "example-exam",
+  "title": "Example Exam",
+  "cert": "Example",
+  "description": "A short sample exam. Copy this file, change the tasks, and give it a new id.",
+  "time_limit_minutes": 30,
+  "pass_percent": 70,
+  "data_disks": 0,
+  "data_size_gb": 0,
+  "grading": "Each task is all or nothing. Checks run as root on the virtual machine and pass when they exit 0.",
+  "baseline": "A freshly reset pool virtual machine.",
+  "notes": "Sample only.",
+  "tasks": [
+    {
+      "id": "hostname",
+      "title": "Set the hostname",
+      "points": 10,
+      "instructions": "Set the system's static hostname to server1.example.test.",
+      "check": "[ \"$(hostnamectl --static)\" = server1.example.test ]"
+    },
+    {
+      "id": "user",
+      "title": "Create a user",
+      "points": 10,
+      "instructions": "Create a user named alex whose login shell is /bin/bash.",
+      "check": "[ \"$(getent passwd alex | cut -d: -f7)\" = /bin/bash ]"
+    },
+    {
+      "id": "service",
+      "title": "Enable a service",
+      "points": 10,
+      "instructions": "Make sure the chronyd service is running and starts at boot.",
+      "check": "systemctl is-active --quiet chronyd && systemctl is-enabled --quiet chronyd"
+    }
+  ]
+}
