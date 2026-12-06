@@ -413,6 +413,8 @@ TMP="${OUT}/.lms-${TS}.sql.gz.tmp"
 # user could already reach, never a root-only file.
 asweb() { runuser -u www-data -- "$@"; }
 ERR="$(mktemp /run/lms-backup.err.XXXXXX)"
+# A dump cut off by a hard stop leaves its temp file behind.
+asweb find "${OUT}" -maxdepth 1 -type f -name '.lms-*.sql.gz.tmp' -mmin +60 -delete 2>/dev/null || true
 trap 'rm -f "${ERR}"' EXIT
 
 # Point at the credentials file explicitly: at shutdown this script runs from
@@ -500,6 +502,7 @@ log "Starting Apache in the foreground."
 # shellcheck disable=SC1091
 . /etc/apache2/envvars
 rm -f "${APACHE_PID_FILE}"
-apache2 -D FOREGROUND &
+# Own process group: Apache signals its whole group when it stops.
+setsid apache2 -D FOREGROUND &
 APACHE_PID=$!
 wait "${APACHE_PID}"
