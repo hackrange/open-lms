@@ -490,7 +490,7 @@ $initialTab  = $pveEditNode !== null ? 'pve'
             <small class="muted">Paste the fingerprint the installer printed. The LMS then accepts only that certificate from this broker. Leave blank for a certificate signed by a public authority.</small></div>
         <div class="form-group"><label for="pn_cfp">Proxmox certificate fingerprint (SHA-256), for the exam console</label>
             <input class="form-control" id="pn_cfp" name="console_fingerprint" value="<?= e($pv('console_fingerprint')) ?>" placeholder="AB:CD:EF:..." autocomplete="off" spellcheck="false">
-            <small class="muted">The exam console connects from the LMS to the Proxmox server itself. Paste the SHA-256 fingerprint Proxmox shows under the node's System, Certificates (pveproxy-ssl.pem, or pve-ssl.pem if that is the only one). The console then accepts only that certificate. Leave blank only when Proxmox has a certificate signed by a public authority; with neither, the console will not connect.</small></div>
+            <small class="muted">The exam console connects from the LMS to the Proxmox server itself. Paste the SHA-256 fingerprint Proxmox shows under the node's System, Certificates (pveproxy-ssl.pem, or pve-ssl.pem if that is the only one). The console then accepts only that certificate, or one issued by the same Proxmox cluster CA. Leave blank only when Proxmox has a certificate signed by a public authority; with neither, the console will not connect.</small></div>
         <div class="form-group"><label for="pn_btok">Broker token (X-Broker-Token)<?= $pveEditNode !== null ? ' <span class="muted">(blank keeps stored)</span>' : '' ?></label>
             <?php $secretField('pn_btok', 'broker_token', $pdec('broker_token_enc')); ?></div>
 
