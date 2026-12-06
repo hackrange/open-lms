@@ -43,17 +43,11 @@ return [
         // an emergency override; it then wins over the database value:
         //   'local_login_enabled' => true,   // force local login on for everyone
         //   'break_glass_admin'   => 'admin', // account that can always sign in
-        'force_saml'          => false,
-
         'max_login_attempts'  => 5,
         'lockout_duration'    => 1800,   // seconds locked after too many failures
 
         'password' => [
             'min_length'        => 12,
-            'require_uppercase' => true,
-            'require_lowercase' => true,
-            'require_numbers'   => true,
-            'require_special'   => true,
         ],
 
         'totp' => [
@@ -70,9 +64,8 @@ return [
         // links need it on.
         'signup' => [
             'enabled'             => false,
-            'require_verification' => true,
             'default_role'        => 'student',
-            'token_lifetime'      => 86400,  // 24 hours
+            'otp_lifetime'        => 900,    // seconds the emailed code stays valid
         ],
     ],
 

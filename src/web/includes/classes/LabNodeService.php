@@ -43,11 +43,16 @@ final class LabNodeService
     {
         $best = null;
         $bestScore = -INF;
+        self::$pickFault = 'none';
         foreach (self::enabledNodes() as $node) {
             $health = BrokerClient::health($node);
             if ($health === null || empty($health['ok'])) {
+                if (self::$pickFault === 'none') {
+                    self::$pickFault = 'unreachable';
+                }
                 continue;
             }
+            self::$pickFault = 'full';
             $cap  = (int) ($health['capacity'] ?? 0);
             $run  = (int) ($health['running'] ?? 0);
             $free = min($cap - $run, (int) $node['capacity'] - $run);
@@ -67,7 +72,18 @@ final class LabNodeService
                 $best = $node;
             }
         }
+        if ($best !== null) {
+            self::$pickFault = '';
+        }
         return $best;
+    }
+
+    /** Why the latest pickNode() found nothing: none, unreachable or full. */
+    private static string $pickFault = '';
+
+    public static function pickFault(): string
+    {
+        return self::$pickFault;
     }
 
     /** Create or update a node. A blank secret keeps the stored value. */

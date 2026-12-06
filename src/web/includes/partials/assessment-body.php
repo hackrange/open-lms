@@ -35,8 +35,21 @@ if ($questions === []) {
     return;
 }
 
+// A refused submission leaves one message and the typed answers to restore.
+$retryAnswers = null;
+if (isset($_SESSION['assess_notice'][$lessonId]) && !\Lms\Impersonation::isReadOnly()) {
+    $refused = (array) $_SESSION['assess_notice'][$lessonId];
+    unset($_SESSION['assess_notice'][$lessonId]);
+    if (($refused['error'] ?? '') !== '') {
+        echo '<div class="alert alert-error">' . e((string) $refused['error']) . '</div>';
+    }
+    if (!empty($refused['q']) && is_array($refused['q'])) {
+        $retryAnswers = $refused['q'];
+    }
+}
+
 // Timed exams: server-side clock via an in-progress attempt, auto-submit at the deadline.
-if ((string) $lesson['lesson_type'] === 'exam' && AssessmentService::timeLimitMinutes($lesson) > 0) {
+if (AssessmentService::timeLimitMinutes($lesson) > 0) {
     // An instructor viewing as the student must not touch the student's clock:
     // loading this page can submit an expired attempt in their name.
     if (\Lms\Impersonation::isReadOnly()) {

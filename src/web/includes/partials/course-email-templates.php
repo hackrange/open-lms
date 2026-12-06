@@ -1,6 +1,6 @@
 <?php
 /**
- * Per-course editors for the enrollment and access-approval emails.
+ * Per-course editors for the enrollment and application decision emails.
  *
  * Expects $courseId and $courseToken from the caller.
  *
@@ -21,7 +21,7 @@ $templateFormUrl = '/courses/people.php?c=' . $courseToken;
     </summary>
 
     <p class="muted" style="margin:10px 0 4px;">What this course says when someone is enrolled, and when their
-        application is approved. Leave a field blank to fall back to the default wording.</p>
+        application is approved or declined. Leave a field blank to fall back to the default wording.</p>
     <p class="muted" style="margin:0 0 12px; font-size:0.85rem;">
         Placeholders:
         <?php $first = true; foreach (EmailTemplateService::PLACEHOLDERS as $token => $help): ?>

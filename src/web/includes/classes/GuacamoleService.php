@@ -264,13 +264,21 @@ final class GuacamoleService
     public static function createLabTicket(array $content, array $user): ?array
     {
         $userId  = (int) ($user['id'] ?? 0);
-        // One disposable lab per learner: a new one replaces the previous.
-        if (self::authMode($content) === 'dynamic') {
-            self::reapUserDynamicLabs($userId);
-        }
+        $dynamic = self::authMode($content) === 'dynamic';
+        self::$launchFailure = null;
         $session = self::establishSession($content, $user);
+        // Full while this learner's own lab holds a slot: free it, then retry.
+        if ($session === null && $dynamic && (self::$launchFailure['code'] ?? '') === 'full'
+            && self::reapUserDynamicLabs($userId) > 0) {
+            for ($try = 0; $try < 3 && $session === null && (self::$launchFailure['code'] ?? '') === 'full'; $try++) {
+                sleep(1);   // the node counts a lab until its container is gone
+                $session = self::establishSession($content, $user);
+            }
+        }
         if ($session === null) {
-            AuditLog::record('guac_lab_launch_failed', $userId, 'user', $userId, self::authMode($content));
+            $why = (string) (self::$launchFailure['reason'] ?? '');
+            AuditLog::record('guac_lab_launch_failed', $userId, 'user', $userId,
+                self::authMode($content) . ($why !== '' ? ': ' . $why : ''));
             return null;
         }
 
@@ -284,6 +292,10 @@ final class GuacamoleService
                 BrokerClient::destroy($node, $labId);
             }
             return null;
+        }
+        // One disposable lab per learner: the new one replaces the previous.
+        if ($dynamic) {
+            self::reapUserDynamicLabs($userId);
         }
 
         $authToken  = (string) ($session['authToken'] ?? '');
@@ -324,6 +336,42 @@ final class GuacamoleService
         AuditLog::record('guac_lab_launch', $userId, 'user', $userId);
 
         return ['ticket' => $ticket, 'client_id' => $clientId, 'has_token' => $authToken !== ''];
+    }
+
+    /** @var array{code: string, reason: string}|null */
+    private static ?array $launchFailure = null;
+
+    /**
+     * Why the latest createLabTicket() failed: a fixed code for the learner's
+     * message and the reason for staff. Null when nothing was recorded.
+     *
+     * @return array{code: string, reason: string}|null
+     */
+    public static function lastLaunchFailure(): ?array
+    {
+        return self::$launchFailure;
+    }
+
+    private static function launchFailed(string $code, string $reason): null
+    {
+        self::$launchFailure = ['code' => $code, 'reason' => $reason];
+        return null;
+    }
+
+    /** Failure of the latest broker call on $node, as code and staff reason. */
+    private static function brokerFailed(array $node): null
+    {
+        $last = BrokerClient::lastResult();
+        $reason = 'node ' . (string) ($node['name'] ?? '') . ': ' . match ($last['fault']) {
+            'unreachable'  => 'no connection to the broker',
+            'pin_mismatch' => 'the node certificate does not match the pinned fingerprint',
+            'no_pin'       => 'no certificate fingerprint is set and the node certificate is not trusted',
+            'no_answer'    => 'the broker did not answer',
+            'unauthorized' => 'the broker refused the shared secret (HTTP ' . $last['status'] . ')',
+            default        => 'broker answered HTTP ' . $last['status']
+                              . ($last['error'] !== '' ? ' ' . $last['error'] : ''),
+        };
+        return self::launchFailed(BrokerClient::launchFault(), $reason);
     }
 
     /**
@@ -382,7 +430,11 @@ final class GuacamoleService
 
         $node = LabNodeService::pickNode();
         if ($node === null) {
-            return null;
+            return match (LabNodeService::pickFault()) {
+                'full'        => self::launchFailed('full', 'every enabled lab node is full'),
+                'unreachable' => self::launchFailed('unreachable', 'no enabled lab node answered its health check'),
+                default       => self::launchFailed('unreachable', 'no lab node is enabled'),
+            };
         }
 
         if ($labType === 'ansible') {
@@ -396,18 +448,18 @@ final class GuacamoleService
             }
             $prov = BrokerClient::provisionGroup($node, $nodes, $groupNet);
             if ($prov === null) {
-                return null;
+                return self::brokerFailed($node);
             }
             $labId = 'group:' . (string) $prov['groupId'];
             if (empty($prov['ready'])) {
                 BrokerClient::destroy($node, $labId);
-                return null;
+                return self::launchFailed('failed', 'the group control node did not become ready');
             }
             $proto = 'ssh';
         } else {
             $image = trim((string) ($lab['image'] ?? ''));
             if ($image === '') {
-                return null;
+                return self::launchFailed('failed', 'the lesson has no machine image');
             }
             // Egress policy; allow_internet is the fallback for lessons without net_mode.
             $netMode = (string) ($lab['net_mode'] ?? (!empty($lab['allow_internet']) ? 'full' : 'none'));
@@ -432,12 +484,13 @@ final class GuacamoleService
                 : [];
             $prov = BrokerClient::provision($node, $image, $proto, $net, $caps, $companion, $env);
             if ($prov === null) {
-                return null;
+                return self::brokerFailed($node);
             }
             $labId = (string) $prov['labId'];
             if (empty($prov['ready'])) {
                 BrokerClient::destroy($node, $labId);
-                return null;
+                return self::launchFailed('failed', 'the lab did not become ready on its ' . $proto
+                    . ' port; check that Access matches the image');
             }
             $proto = (string) $prov['protocol'];
         }
@@ -471,7 +524,8 @@ final class GuacamoleService
         $resp = $token === null ? null : self::exchange($apiBase, ['data' => $token], $pin);
         if ($resp === null) {
             BrokerClient::destroy($node, $labId);
-            return null;
+            return self::launchFailed('failed', 'node ' . (string) ($node['name'] ?? '')
+                . ': the Guacamole sign-in failed; check the Guacamole API URL and JSON secret');
         }
 
         $clientId = self::resolveClientId(
@@ -639,8 +693,8 @@ final class GuacamoleService
         }
     }
 
-    /** Destroy and forget every disposable lab a learner currently holds. */
-    private static function reapUserDynamicLabs(int $userId): void
+    /** Destroy and forget every disposable lab a learner holds; returns how many. */
+    private static function reapUserDynamicLabs(int $userId): int
     {
         $rows = Database::run(
             "SELECT ticket, lab_id, node_id FROM guac_lab_tickets
@@ -663,6 +717,7 @@ final class GuacamoleService
             );
             self::writeRouteMap();
         }
+        return count($done);
     }
 
     /**

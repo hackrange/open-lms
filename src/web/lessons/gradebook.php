@@ -37,6 +37,10 @@ $lessonToken = LessonService::publicId($lesson);
 $type     = (string) $lesson['lesson_type'];
 
 $notice = '';
+$error  = '';
+$openMessage = 'This attempt is still in progress. It can be graded once the learner submits it or its time runs out.';
+// The word for this lesson in messages: quiz, exam, survey or assignment.
+$typeWord = in_array($type, ['quiz', 'exam', 'survey', 'assignment'], true) ? $type : 'lesson';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Security::requireCsrf();
@@ -44,7 +48,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $subId = (int) ($_POST['submission_id'] ?? 0);
         $sub   = AssessmentService::getSubmission($subId);
         // The submission must belong to this lesson.
-        if ($sub && (int) $sub['lesson_id'] === $lessonId) {
+        if ($sub && (int) $sub['lesson_id'] === $lessonId && AssessmentService::isOpen($sub)) {
+            $error = $openMessage;
+        } elseif ($sub && (int) $sub['lesson_id'] === $lessonId) {
             foreach ((array) ($_POST['points'] ?? []) as $answerId => $pts) {
                 $fb = (string) ($_POST['feedback'][$answerId] ?? '');
                 AssessmentService::gradeAnswer($subId, (int) $answerId, (float) $pts, $fb);
@@ -59,7 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['action'] ?? '') === 'set_score') {
         $subId = (int) ($_POST['submission_id'] ?? 0);
         $sub   = AssessmentService::getSubmission($subId);
-        if ($sub && (int) $sub['lesson_id'] === $lessonId) {
+        if ($sub && (int) $sub['lesson_id'] === $lessonId && AssessmentService::isOpen($sub)) {
+            $error = $openMessage;
+        } elseif ($sub && (int) $sub['lesson_id'] === $lessonId) {
             $set = AssessmentService::setScore($subId, (float) ($_POST['score'] ?? 0), $uid);
             CertificateService::revokeIfIncomplete((int) $sub['user_id'], $course);
             CertificateService::recordIfComplete((int) $sub['user_id'], $course);
@@ -85,7 +93,7 @@ if ($viewSub && (int) $viewSub['lesson_id'] !== $lessonId) {
 }
 
 $pageTitle   = 'Gradebook: ' . $lesson['title'];
-$currentPage = 'manage-courses';
+$currentPage = 'gradebooks';
 require __DIR__ . '/../includes/layout/header.php';
 ?>
 
@@ -93,6 +101,7 @@ require __DIR__ . '/../includes/layout/header.php';
     <a href="<?= e(lessonUrl($lessonId)) ?>"><i class="bi bi-arrow-left"></i> Back to lesson</a>
 </p>
 <?php if ($notice !== ''): ?><div class="alert alert-success"><?= e($notice) ?></div><?php endif; ?>
+<?php if ($error !== ''): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 
 <?php if ($type === 'survey'): ?>
     <?php $agg = AssessmentService::aggregateResponses($lessonId); ?>
@@ -127,6 +136,11 @@ require __DIR__ . '/../includes/layout/header.php';
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>
+    </div>
+<?php elseif ($viewSub !== null && AssessmentService::isOpen($viewSub)): ?>
+    <div class="card">
+        <div class="alert alert-info"><?= e($openMessage) ?></div>
+        <p><a href="/lessons/gradebook.php?c=<?= e($lessonToken) ?>"><i class="bi bi-arrow-left"></i> Back to submissions</a></p>
     </div>
 <?php elseif ($viewSub !== null): ?>
     <?php
@@ -223,9 +237,13 @@ require __DIR__ . '/../includes/layout/header.php';
                         </td>
                         <td class="muted"><?= e(fmtDateTime($s['submitted_at'] ?? null)) ?></td>
                         <td style="text-align:right; white-space:nowrap;">
-                            <a href="/lessons/gradebook.php?c=<?= e($lessonToken) ?>&submission=<?= e((string) $s['id']) ?>">Grade</a>
+                            <?php if (AssessmentService::isOpen($s)): ?>
+                                <span class="muted" title="<?= e($openMessage) ?>">In progress</span>
+                            <?php else: ?>
+                                <a href="/lessons/gradebook.php?c=<?= e($lessonToken) ?>&submission=<?= e((string) $s['id']) ?>">Grade</a>
+                            <?php endif; ?>
                             <form method="post" action="/lessons/gradebook.php?c=<?= e($lessonToken) ?>" style="display:inline; margin-left:8px;"
-                                  data-confirm="Reset all attempts at this quiz for <?= e($s['full_name'] ?: $s['username']) ?>? This deletes their submissions and scores and cannot be undone." data-confirm-danger>
+                                  data-confirm="Reset all attempts at this <?= e($typeWord) ?> for <?= e($s['full_name'] ?: $s['username']) ?>? This deletes their submissions and scores and cannot be undone." data-confirm-danger>
                                 <?= csrfField() ?>
                                 <input type="hidden" name="action" value="reset_user">
                                 <input type="hidden" name="user_id" value="<?= e((string) $s['user_id']) ?>">

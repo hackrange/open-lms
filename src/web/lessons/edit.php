@@ -200,7 +200,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'attempts_allowed'   => max(0, (int) ($_POST['attempts_allowed'] ?? 0)),
                 'pass_score'         => max(0, min(100, (int) ($_POST['pass_score'] ?? 0))),
                 'show_correct'       => !empty($_POST['show_correct']),
-                'time_limit_minutes' => max(0, (int) ($_POST['time_limit_minutes'] ?? 0)),
+                // Only an Exam is timed.
+                'time_limit_minutes' => $type === 'exam' ? max(0, min(600, (int) ($_POST['time_limit_minutes'] ?? 0))) : 0,
                 'shuffle'            => !empty($_POST['shuffle']),
                 'questions_to_ask'   => max(0, (int) ($_POST['questions_to_ask'] ?? 0)),
                 'one_per_page'       => !empty($_POST['one_per_page']),
@@ -618,9 +619,11 @@ $captionOptions = static function (int $selected): string {
                 <div class="form-group"><label for="pass_score">Pass score (percent)</label>
                     <input class="form-control" type="number" min="0" max="100" id="pass_score" name="pass_score"
                            value="<?= e((string) ($content['pass_score'] ?? 0)) ?>"></div>
+                <?php if ($type === 'exam'): ?>
                 <div class="form-group"><label for="time_limit_minutes">Time limit (minutes, 0 = none)</label>
-                    <input class="form-control" type="number" min="0" id="time_limit_minutes" name="time_limit_minutes"
+                    <input class="form-control" type="number" min="0" max="600" id="time_limit_minutes" name="time_limit_minutes"
                            value="<?= e((string) ($content['time_limit_minutes'] ?? 0)) ?>"></div>
+                <?php endif; ?>
                 <div class="form-group"><label style="font-weight:normal; display:block; margin-top:28px;">
                     <input type="checkbox" name="show_correct" value="1" <?= !empty($content['show_correct']) ? 'checked' : '' ?>>
                     Show correct answers after submitting
@@ -779,18 +782,20 @@ $captionOptions = static function (int $selected): string {
             <details class="card" style="margin:14px 0; padding:12px;" <?= $labOn ? 'open' : '' ?>>
                 <summary style="cursor:pointer; font-weight:600;"><i class="bi bi-pc-display"></i> Live Lab (Try It Now)</summary>
                 <p class="muted" style="font-size:0.85rem; margin-top:8px;">
-                    Give learners a disposable machine they can open right in the browser.  A launch button shows on
-                    the lesson page automatically, and you can also place one anywhere in the text with the
-                    "Try-It Lab" toolbar button, or by typing the shortcode <code>[[trylab]]</code> where you want it.
+                    Give learners a disposable machine they can open right in the browser.  The launch button
+                    appears only where you place it: use the "Try-It Lab" toolbar button, or type the shortcode
+                    <code>[[trylab]]</code>, in the body of a Text lesson or the notes of a Video lesson.  Saving
+                    this panel alone shows nothing to the learner.  The lab is optional practice: the lesson can be
+                    marked complete without launching it.
                 </p>
                 <div class="form-group">
                     <label for="lab_type">Lab backend</label>
                     <select class="form-control" id="lab_type" name="lab_type" data-lab-type>
                         <option value="" <?= !$labOn ? 'selected' : '' ?>>Select Lab (no live lab)</option>
-                        <option value="container" <?= $labOn && $labType === 'container' ? 'selected' : '' ?>>Container &mdash; single disposable machine</option>
-                        <option value="ansible" <?= $labOn && $labType === 'ansible' ? 'selected' : '' ?>>Container group &mdash; multi-node Ansible (control + managed)</option>
-                        <option value="vm" <?= $labOn && $labType === 'vm' ? 'selected' : '' ?>>Proxmox &mdash; full pooled VM (Rocky, Windows, ...)</option>
-                        <option value="guacamole" <?= $labOn && $labType === 'guacamole' ? 'selected' : '' ?>>Guacamole &mdash; connect to an external machine</option>
+                        <option value="container" <?= $labOn && $labType === 'container' ? 'selected' : '' ?>>Container: single disposable machine</option>
+                        <option value="ansible" <?= $labOn && $labType === 'ansible' ? 'selected' : '' ?>>Container group: multi-node Ansible (control + managed; needs Sysbox on the lab node)</option>
+                        <option value="vm" <?= $labOn && $labType === 'vm' ? 'selected' : '' ?>>Proxmox: full pooled VM (Rocky, Windows, ...)</option>
+                        <option value="guacamole" <?= $labOn && $labType === 'guacamole' ? 'selected' : '' ?>>Guacamole: connect to an external machine</option>
                     </select>
                     <p class="muted" style="font-size:0.82rem; margin-top:5px;">
                         Choose a backend to add a live lab; only its settings show below.  <strong>Select Lab</strong> means no lab.
@@ -807,6 +812,10 @@ $captionOptions = static function (int $selected): string {
                                     <option value="<?= e($img) ?>" <?= ($lab['image'] ?? '') === $img ? 'selected' : '' ?>><?= e($label) ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <span class="muted" style="font-size:0.82rem;">
+                                The lab node installer builds only <code>kali-lab-ssh</code> and <code>kali-lab-gui</code>.
+                                Any other image must be built or pulled on every lab node first, or the launch fails.
+                            </span>
                         </div>
                         <div class="form-group">
                             <label for="lab_protocol">Access</label>
@@ -842,7 +851,9 @@ $captionOptions = static function (int $selected): string {
                                value="<?= e((string) ($lab['nodes'] ?? 2)) ?>">
                         <p class="muted" style="font-size:0.82rem; margin-top:5px;">
                             Number of managed nodes provisioned alongside the control node (1&ndash;4).  The
-                            learner opens a terminal on the control node.
+                            learner opens a terminal on the control node.  A group lab needs the Sysbox runtime and
+                            the <code>rocky-ansible-control</code> and <code>rocky-ansible-node</code> images on every
+                            lab node.  The lab node installer sets up neither, and the launch fails without them.
                         </p>
                     </div>
                 </div>
@@ -953,14 +964,19 @@ $captionOptions = static function (int $selected): string {
                     <input class="form-control" type="number" id="lab_ttl" name="lab_ttl" min="1" max="240"
                            value="<?= e((string) ($lab['ttl_minutes'] ?? 30)) ?>">
                     <span class="muted" style="font-size:0.82rem;">
-                        How long a session stays up before the machine is reclaimed &mdash; i.e. how many minutes a
-                        VM (or container) lab is good for.
+                        How many minutes a VM (or container) lab stays up before the machine is reclaimed.  A
+                        container lab ends when this limit runs out or when the same learner starts another lab.
+                        Closing the browser tab does not end it, and learners have no End button.
                     </span>
                 </div>
                 <div class="form-group" data-lab-when="container ansible">
                     <label for="lab_idle">Idle timeout (minutes)</label>
                     <input class="form-control" type="number" id="lab_idle" name="lab_idle" min="1" max="120"
                            value="<?= e((string) ($lab['idle_minutes'] ?? 10)) ?>">
+                    <span class="muted" style="font-size:0.82rem;">
+                        Saved, but not enforced in this version: an idle lab is not ended early.  Only the time
+                        limit ends a lab.
+                    </span>
                 </div>
             </details>
             <script nonce="<?= e(cspNonce()) ?>">

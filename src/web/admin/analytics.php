@@ -96,7 +96,7 @@ if ($course !== null && $scope !== null && !in_array((int) $course['id'], $scope
 
 require_once __DIR__ . '/../includes/partials/charts.php';
 
-$pageTitle   = 'Course analytics';
+$pageTitle   = 'Course Analytics';
 $currentPage = 'analytics';
 require __DIR__ . '/../includes/layout/header.php';
 ?>
@@ -245,7 +245,7 @@ $riskCutoff = time() - $riskDays * 86400;
                 <?php
                 $prog    = LessonService::courseProgress((int) $r['user_id'], (int) $r['course_id']);
                 $name    = trim((string) ($r['full_name'] ?? '')) !== '' ? $r['full_name'] : $r['username'];
-                $last    = $r['last_login_at'] ? strtotime((string) $r['last_login_at']) : null;
+                $last    = \Lms\Database::epoch($r['last_login_at'] ?? null);
                 $atRisk  = $last === null || $last < $riskCutoff;
                 ?>
                 <tr>
@@ -285,7 +285,7 @@ $riskCutoff = time() - $riskDays * 86400;
     <?php if ($risk === []): ?>
         <p class="muted">No at-risk learners in this window. </p>
     <?php else: ?>
-        <?php $riskQs = '?risk_days=' . $riskDays . ($courseId ? '&course=' . $courseId : ''); ?>
+        <?php $riskQs = '?risk_days=' . $riskDays . ($courseId ? '&course=' . $courseId : '') . $audienceQs; ?>
         <form method="post" action="/admin/analytics.php<?= e($riskQs) ?>" id="risk-form">
         <?= csrfField() ?>
         <input type="hidden" name="action" value="unenroll">

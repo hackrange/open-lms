@@ -32,15 +32,39 @@ if ($search !== '') {
     $like     = '%' . $search . '%';
     array_push($params, $like, $like, $like, $like, $like);
 }
-if ($fromDate !== '' && ($ts = strtotime($fromDate)) !== false) {
-    $conds[]  = 'a.created_at >= ?';
-    $params[] = date('Y-m-d H:i:s', $ts);
+// From and To are calendar days in the display zone; stored times are UTC.
+$zoneName  = date_default_timezone_get();
+$dateError = '';
+$dayStart  = static function (string $day, bool $nextDay) use ($zoneName): ?string {
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $day, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+        return null;
+    }
+    $dt = new DateTimeImmutable($day . ' 00:00:00', new DateTimeZone($zoneName));
+    if ($nextDay) {
+        $dt = $dt->modify('+1 day');
+    }
+    return $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+};
+if ($fromDate !== '') {
+    $bound = $dayStart($fromDate, false);
+    if ($bound === null) {
+        $dateError = 'The From date was not a valid date and was ignored.';
+        $fromDate  = '';
+    } else {
+        $conds[]  = 'a.created_at >= ?';
+        $params[] = $bound;
+    }
 }
-if ($toDate !== '' && ($ts = strtotime($toDate)) !== false) {
-    // a bare date covers the whole day
-    $end = preg_match('/\d:\d/', $toDate) ? $ts : $ts + 86399;
-    $conds[]  = 'a.created_at <= ?';
-    $params[] = date('Y-m-d H:i:s', $end);
+if ($toDate !== '') {
+    // The To day is covered whole: everything before the next local midnight.
+    $bound = $dayStart($toDate, true);
+    if ($bound === null) {
+        $dateError = 'The To date was not a valid date and was ignored.';
+        $toDate    = '';
+    } else {
+        $conds[]  = 'a.created_at < ?';
+        $params[] = $bound;
+    }
 }
 $where = $conds === [] ? '' : ('WHERE ' . implode(' AND ', $conds));
 
@@ -58,10 +82,10 @@ if (($_GET['export'] ?? '') === 'csv') {
     header('Content-Disposition: attachment; filename="audit-log-' . date('Ymd-His') . '.csv"');
     header('Cache-Control: private, no-store');
     $out = fopen('php://output', 'w');
-    fputcsv($out, ['Time', 'Action', 'User', 'IP', 'Entity type', 'Entity id', 'Detail']);
+    fputcsv($out, ['Time (' . $zoneName . ')', 'Time (UTC)', 'Action', 'User', 'IP', 'Entity type', 'Entity id', 'Detail']);
     foreach ($rows as $r) {
         fputcsv($out, \Lms\Security::csvRow([
-            $r['created_at'], $r['action'], $r['username'] ?? 'system',
+            fmtDateTime((string) $r['created_at'], 'Y-m-d H:i:s'), $r['created_at'], $r['action'], $r['username'] ?? 'system',
             $r['ip_address'] ?? '', $r['entity_type'] ?? '', $r['entity_id'] ?? '', $r['detail'] ?? '',
         ]));
     }
@@ -106,6 +130,8 @@ $currentPage = 'audit';
 require __DIR__ . '/../includes/layout/header.php';
 ?>
 
+<?php if ($dateError !== ''): ?><div class="alert alert-error"><?= e($dateError) ?></div><?php endif; ?>
+
 <form method="get" action="/admin/audit.php" id="auditFilters" style="margin-bottom:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
     <div class="form-group" style="margin:0;">
         <label for="q">Search</label>
@@ -139,7 +165,8 @@ require __DIR__ . '/../includes/layout/header.php';
 </form>
 
 <div class="card">
-    <p class="muted"><?= e((string) $total) ?> events<?= $filterQs !== [] ? ' (filtered)' : '' ?></p>
+    <p class="muted"><?= e((string) $total) ?> events<?= $filterQs !== [] ? ' (filtered)' : '' ?>.
+        Times and the From and To dates are in <?= e($zoneName) ?>.</p>
     <div style="overflow-x:auto;">
     <table style="width:100%; border-collapse:collapse;">
         <tr style="text-align:left; border-bottom:2px solid var(--border);">
@@ -147,7 +174,7 @@ require __DIR__ . '/../includes/layout/header.php';
         </tr>
         <?php foreach ($rows as $r): ?>
             <tr style="border-bottom:1px solid #eee;">
-                <td style="padding:6px 6px 6px 0; white-space:nowrap;"><?= e((string) $r['created_at']) ?></td>
+                <td style="padding:6px 6px 6px 0; white-space:nowrap;"><?= e(fmtDateTime((string) $r['created_at'], 'Y-m-d H:i:s T')) ?></td>
                 <td><?= e((string) $r['action']) ?></td>
                 <td><?= e((string) ($r['username'] ?? 'system')) ?></td>
                 <td class="muted"><?= e((string) ($r['ip_address'] ?? '')) ?></td>
@@ -163,8 +190,17 @@ require __DIR__ . '/../includes/layout/header.php';
 
     <?php if ($pages > 1): ?>
         <p style="margin-top:12px;">
+            <?php $gap = false; ?>
             <?php for ($p = 1; $p <= $pages; $p++): ?>
-                <?php $q = http_build_query(array_merge($filterQs, ['page' => $p])); ?>
+                <?php
+                // First, last, and a window around the current page.
+                if ($p !== 1 && $p !== $pages && abs($p - $page) > 3) {
+                    if (!$gap) { echo '<span class="muted" style="margin:0 4px;">&hellip;</span>'; $gap = true; }
+                    continue;
+                }
+                $gap = false;
+                $q = http_build_query(array_merge($filterQs, ['page' => $p]));
+                ?>
                 <?php if ($p === $page): ?>
                     <strong style="margin:0 4px;"><?= e((string) $p) ?></strong>
                 <?php else: ?>

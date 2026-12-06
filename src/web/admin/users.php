@@ -566,7 +566,7 @@ require __DIR__ . '/../includes/layout/header.php';
                     <label for="edit_sso_link">Sign-in method</label>
                     <?php if ($ssoProviders === []): ?>
                         <p class="muted">No single sign-on provider is configured, so this account signs in with its password.
-                            Set one up under Settings to offer single sign-on.</p>
+                            Set one up under Integrations &gt; SAML Single Sign-On to offer single sign-on.</p>
                     <?php else: ?>
                         <select class="form-control" id="edit_sso_link" name="sso_link">
                             <option value="" <?= $currentLink === '' ? 'selected' : '' ?>>Password only</option>
@@ -987,8 +987,8 @@ require __DIR__ . '/../includes/layout/header.php';
                     . ' ' . $u['username'] . ' ' . $u['email'] . ' ' . ($u['personal_email'] ?? '')
                 )));
                 // Sort keys: 1/0 for active, unix seconds for dates (0 = never).
-                $enrolledTs = strtotime((string) ($u['created_at'] ?? '')) ?: 0;
-                $lastLoginTs = strtotime((string) ($u['last_login_at'] ?? '')) ?: 0;
+                $enrolledTs = \Lms\Database::epoch((string) ($u['created_at'] ?? '')) ?? 0;
+                $lastLoginTs = \Lms\Database::epoch((string) ($u['last_login_at'] ?? '')) ?? 0;
                 ?>
                 <?php
                 // Pipe-delimited role names for exact-token filtering; empty = no role.

@@ -18,7 +18,7 @@ final class AccessRequestService
     /** How long a learner has to wait before re-applying after a decline. */
     private const REAPPLY_DAYS = 30;
 
-    /** Self-rating scale used for the security domain questions. */
+    /** Self-rating scale of the earlier form, kept so stored ratings still read. */
     private const SCALE_MIN = 0;
     private const SCALE_MAX = 10;
 
@@ -38,7 +38,7 @@ final class AccessRequestService
     public const SECTIONS = [
         'goals'      => 'Why this course',
         'background' => 'Your background',
-        'domains'    => 'Security domain experience',
+        'domains'    => 'Self-ratings',
         'commitment' => 'Time commitment',
         'other'      => 'Anything else',
     ];
@@ -51,14 +51,6 @@ final class AccessRequestService
      */
     public static function questions(): array
     {
-        $scaleQuestion = static fn (string $key, string $label): array => [
-            'key'      => $key,
-            'section'  => 'domains',
-            'type'     => 'scale',
-            'label'    => $label,
-            'required' => true,
-        ];
-
         return [
             [
                 'key'      => 'reason',
@@ -79,40 +71,19 @@ final class AccessRequestService
                 'max'      => 2000,
             ],
             [
-                'key'      => 'windows_admin',
+                'key'      => 'experience',
                 'section'  => 'background',
-                'type'     => 'choice',
-                'label'    => 'How familiar are you with Microsoft Windows administration?',
-                'options'  => self::FAMILIARITY,
+                'type'     => 'textarea',
+                'label'    => 'What experience do you already have with this subject?',
+                'help'     => 'Related work, study, or self-teaching. "None yet" is a fine answer.',
                 'required' => true,
+                'max'      => 2000,
             ],
-            [
-                'key'      => 'linux_cli',
-                'section'  => 'background',
-                'type'     => 'choice',
-                'label'    => 'How familiar are you with working in the Linux command line?',
-                'options'  => self::FAMILIARITY,
-                'required' => true,
-            ],
-            $scaleQuestion('domain_red_team', 'Red Team'),
-            $scaleQuestion('domain_offensive', 'Offensive Security'),
-            $scaleQuestion('domain_grc', 'Governance, Risk, and Compliance (GRC)'),
-            $scaleQuestion('domain_cloud', 'Cloud Security'),
-            $scaleQuestion('domain_ai_governance', 'AI Governance'),
             [
                 'key'      => 'commit_hours',
                 'section'  => 'commitment',
                 'type'     => 'yesno',
-                'label'    => 'Can you commit 5 to 10 hours of coursework every week?',
-                'options'  => self::YES_NO,
-                'required' => true,
-            ],
-            [
-                'key'      => 'commit_meetings',
-                'section'  => 'commitment',
-                'type'     => 'yesno',
-                'label'    => 'Will you attend the required weekly instructor-led meeting at '
-                            . '7:30 PM Eastern, with your camera on?',
+                'label'    => 'Can you commit the time this course needs every week?',
                 'options'  => self::YES_NO,
                 'required' => true,
             ],
@@ -126,6 +97,68 @@ final class AccessRequestService
                 'max'      => 2000,
             ],
         ];
+    }
+
+    /**
+     * Questions the form no longer asks. Never offered or validated; they only
+     * label answers stored by the earlier form.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function retiredQuestions(): array
+    {
+        $scale = static fn (string $key, string $label): array => [
+            'key' => $key, 'section' => 'domains', 'type' => 'scale', 'label' => $label, 'required' => false,
+        ];
+
+        return [
+            [
+                'key' => 'windows_admin', 'section' => 'background', 'type' => 'choice',
+                'label' => 'Familiarity with Microsoft Windows administration',
+                'options' => self::FAMILIARITY, 'required' => false,
+            ],
+            [
+                'key' => 'linux_cli', 'section' => 'background', 'type' => 'choice',
+                'label' => 'Familiarity with the Linux command line',
+                'options' => self::FAMILIARITY, 'required' => false,
+            ],
+            $scale('domain_red_team', 'Red Team'),
+            $scale('domain_offensive', 'Offensive Security'),
+            $scale('domain_grc', 'Governance, Risk, and Compliance (GRC)'),
+            $scale('domain_cloud', 'Cloud Security'),
+            $scale('domain_ai_governance', 'AI Governance'),
+            [
+                'key' => 'commit_meetings', 'section' => 'commitment', 'type' => 'yesno',
+                'label' => 'Will attend the required instructor-led meetings',
+                'options' => self::YES_NO, 'required' => false,
+            ],
+        ];
+    }
+
+    /**
+     * The questions to show for one stored application: the current form plus
+     * any retired question it answered, grouped in section order.
+     *
+     * @param array<string, mixed> $answers
+     * @return array<int, array<string, mixed>>
+     */
+    public static function questionsFor(array $answers): array
+    {
+        $all = self::questions();
+        foreach (self::retiredQuestions() as $q) {
+            if (trim((string) ($answers[(string) $q['key']] ?? '')) !== '') {
+                $all[] = $q;
+            }
+        }
+        $out = [];
+        foreach (array_keys(self::SECTIONS) as $section) {
+            foreach ($all as $q) {
+                if ((string) $q['section'] === $section) {
+                    $out[] = $q;
+                }
+            }
+        }
+        return $out;
     }
 
     /** The 0 to 10 self-rating choices, labelled at the ends. */
@@ -371,6 +404,17 @@ final class AccessRequestService
             $courseId,
             'user=' . (int) $row['user_id']
         );
+
+        if ($decision === 'declined' && (string) $row['status'] !== 'declined') {
+            $course = CourseService::getById($courseId);
+            if ($course !== null) {
+                NotificationService::accessRequestDeclined(
+                    (int) $row['user_id'],
+                    $course,
+                    (string) (Database::epoch((string) ($row['submitted_at'] ?? '')) ?? 0)
+                );
+            }
+        }
 
         if ($decision === 'approved') {
             // enroll() is told not to send its own email; the approval note

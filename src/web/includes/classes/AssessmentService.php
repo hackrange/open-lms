@@ -320,6 +320,74 @@ final class AssessmentService
         }
     }
 
+    /**
+     * Copy a lesson's questions and options onto another lesson. Study links
+     * still name the source lessons; remapStudyLinks() settles them.
+     */
+    public static function copyQuestions(int $fromLessonId, int $toLessonId): int
+    {
+        $copied = 0;
+        foreach (self::listQuestions($fromLessonId) as $q) {
+            Database::run(
+                'INSERT INTO assessment_questions (lesson_id, remediation_lesson_id, qtype, prompt, points, position, required)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $toLessonId,
+                    $q['remediation_lesson_id'] !== null ? (int) $q['remediation_lesson_id'] : null,
+                    (string) $q['qtype'],
+                    (string) $q['prompt'],
+                    $q['points'],
+                    (int) $q['position'],
+                    (int) ($q['required'] ?? 1),
+                ]
+            );
+            $newQuestionId = (int) Database::pdo()->lastInsertId();
+            foreach ($q['options'] as $o) {
+                Database::run(
+                    'INSERT INTO assessment_options (question_id, label, is_correct, position) VALUES (?, ?, ?, ?)',
+                    [$newQuestionId, (string) $o['label'], (int) $o['is_correct'], (int) $o['position']]
+                );
+            }
+            $copied++;
+        }
+        return $copied;
+    }
+
+    /**
+     * Settle the study links of copied questions: a link to a lesson that was
+     * copied too follows the copy, a link to another lesson of the same course
+     * is kept, and anything else is cleared.
+     *
+     * @param array<int, int> $lessonMap source lesson id => its copy
+     */
+    public static function remapStudyLinks(array $lessonMap): void
+    {
+        foreach ($lessonMap as $newLessonId) {
+            $rows = Database::run(
+                'SELECT q.id, q.remediation_lesson_id, l.course_id,
+                        (SELECT t.course_id FROM lessons t WHERE t.id = q.remediation_lesson_id) AS target_course
+                   FROM assessment_questions q
+                   JOIN lessons l ON l.id = q.lesson_id
+                  WHERE q.lesson_id = ? AND q.remediation_lesson_id IS NOT NULL',
+                [(int) $newLessonId]
+            )->fetchAll();
+            foreach ($rows as $row) {
+                $old = (int) $row['remediation_lesson_id'];
+                if (isset($lessonMap[$old])) {
+                    $target = (int) $lessonMap[$old];
+                } elseif ($row['target_course'] !== null && (int) $row['target_course'] === (int) $row['course_id']) {
+                    continue;
+                } else {
+                    $target = null;
+                }
+                Database::run(
+                    'UPDATE assessment_questions SET remediation_lesson_id = ? WHERE id = ?',
+                    [$target, (int) $row['id']]
+                );
+            }
+        }
+    }
+
     // ----------------------------------------------------------- attempts
     public static function attemptsUsed(int $lessonId, int $userId): int
     {
@@ -429,10 +497,13 @@ final class AssessmentService
         return self::passesThreshold($lesson, (float) $sub['score'], (float) $sub['max_score']);
     }
 
-    /** Minutes allowed for a timed exam (0 = untimed). */
+    /** Minutes allowed for a timed exam (0 = untimed). Only an Exam lesson is ever timed. */
     public static function timeLimitMinutes(array $lesson): int
     {
-        return (int) (LessonService::content($lesson)['time_limit_minutes'] ?? 0);
+        if ((string) ($lesson['lesson_type'] ?? '') !== 'exam') {
+            return 0;
+        }
+        return max(0, (int) (LessonService::content($lesson)['time_limit_minutes'] ?? 0));
     }
 
     /** The learner's open (in-progress) attempt for a lesson, if any. */
@@ -480,7 +551,12 @@ final class AssessmentService
      */
     public static function lockAttempts(int $lessonId, int $userId): void
     {
-        Database::run('SELECT GET_LOCK(?, 15)', ['lms_attempt_' . $lessonId . '_' . $userId])->fetchColumn();
+        Database::run('SELECT GET_LOCK(?, 15)', [self::attemptLockName($lessonId, $userId)])->fetchColumn();
+    }
+
+    private static function attemptLockName(int $lessonId, int $userId): string
+    {
+        return 'lms_attempt_' . $lessonId . '_' . $userId;
     }
 
     /** Epoch deadline for a started attempt, or null when the lesson is untimed. */
@@ -700,23 +776,112 @@ final class AssessmentService
         }
     }
 
-    /** Finalize an open attempt by grading its saved draft (timed exam expiry). */
-    public static function finalizeFromDraft(array $lesson, int $userId, int $courseId, int $submissionId): int
+    /**
+     * Finalize an open attempt by grading its saved draft (timed exam expiry).
+     * Safe to call from several places at once: one conditional UPDATE claims
+     * the attempt, and a caller that loses the claim changes nothing.
+     */
+    public static function finalizeFromDraft(array $lesson, int $userId, int $courseId, int $submissionId, int $lockWait = 15): int
     {
-        $answers   = [];
-        $fileMedia = [];
-        foreach (self::answers($submissionId) as $a) {
-            $qid = (int) $a['question_id'];
-            if (($a['selected_option_ids'] ?? '') !== '') {
-                $answers[$qid] = array_values(array_filter(array_map('intval', explode(',', (string) $a['selected_option_ids']))));
-            } elseif (($a['answer_text'] ?? null) !== null && $a['answer_text'] !== '') {
-                $answers[$qid] = (string) $a['answer_text'];
+        $lessonId = (int) $lesson['id'];
+        $lock     = self::attemptLockName($lessonId, $userId);
+        if (!Database::lock($lock, $lockWait)) {
+            return $submissionId;
+        }
+        $pdo   = Database::pdo();
+        $owned = !$pdo->inTransaction();
+        try {
+            if ($owned) {
+                $pdo->beginTransaction();
             }
-            if (!empty($a['answer_media_id'])) {
-                $fileMedia[$qid] = (int) $a['answer_media_id'];
+            $claimed = Database::run(
+                "UPDATE assessment_submissions SET submitted_at = UTC_TIMESTAMP()
+                  WHERE id = ? AND lesson_id = ? AND user_id = ? AND status = 'in_progress'",
+                [$submissionId, $lessonId, $userId]
+            )->rowCount();
+            if ($claimed === 1) {
+                $answers   = [];
+                $fileMedia = [];
+                foreach (self::answers($submissionId) as $a) {
+                    $qid = (int) $a['question_id'];
+                    if (($a['selected_option_ids'] ?? '') !== '') {
+                        $answers[$qid] = array_values(array_filter(array_map('intval', explode(',', (string) $a['selected_option_ids']))));
+                    } elseif (($a['answer_text'] ?? null) !== null && $a['answer_text'] !== '') {
+                        $answers[$qid] = (string) $a['answer_text'];
+                    }
+                    if (!empty($a['answer_media_id'])) {
+                        $fileMedia[$qid] = (int) $a['answer_media_id'];
+                    }
+                }
+                self::submit($lesson, $userId, $courseId, $answers, $fileMedia, $submissionId);
+            }
+            if ($owned) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($owned && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        } finally {
+            Database::unlock($lock);
+        }
+        return $submissionId;
+    }
+
+    /** Seconds after the deadline before the worker closes an attempt; longer than the page's own grace. */
+    public const EXPIRY_SWEEP_GRACE = 120;
+
+    /**
+     * Finalize timed exam attempts whose deadline has passed and whose learner
+     * never came back, grading what was autosaved. An open attempt on a lesson
+     * that is no longer timed has no clock to wait for and is closed too.
+     * Returns the number closed.
+     */
+    public static function finalizeExpired(int $limit = 100): int
+    {
+        $rows = Database::run(
+            "SELECT s.id, s.lesson_id, s.user_id, s.course_id, s.created_at
+               FROM assessment_submissions s
+              WHERE s.status = 'in_progress'
+                AND s.created_at < (UTC_TIMESTAMP() - INTERVAL ? SECOND)
+              ORDER BY s.id
+              LIMIT " . max(1, min(500, $limit)),
+            [self::EXPIRY_SWEEP_GRACE]
+        )->fetchAll();
+
+        $closed  = 0;
+        $lessons = [];
+        foreach ($rows as $row) {
+            $lessonId = (int) $row['lesson_id'];
+            $lessons[$lessonId] ??= LessonService::getById($lessonId);
+            $lesson = $lessons[$lessonId];
+            if ($lesson === null) {
+                continue;
+            }
+            $deadline = self::attemptDeadline($lesson, $row);
+            if ($deadline !== null && time() <= $deadline + self::EXPIRY_SWEEP_GRACE) {
+                continue;
+            }
+            $subId  = (int) $row['id'];
+            $userId = (int) $row['user_id'];
+            try {
+                // No wait on the lock: a learner mid-submit keeps the attempt.
+                self::finalizeFromDraft($lesson, $userId, (int) $row['course_id'], $subId, 0);
+                $after = self::getSubmission($subId);
+                if ($after === null || (string) $after['status'] === 'in_progress') {
+                    continue;
+                }
+                $closed++;
+                $course = CourseService::getById((int) $row['course_id']);
+                if ($course !== null) {
+                    CertificateService::recordIfComplete($userId, $course);
+                }
+            } catch (\Throwable $e) {
+                error_log('finalizeExpired: submission ' . $subId . ': ' . get_class($e));
             }
         }
-        return self::submit($lesson, $userId, $courseId, $answers, $fileMedia, $submissionId);
+        return $closed;
     }
 
     // ------------------------------------------------------------ results
@@ -880,6 +1045,12 @@ final class AssessmentService
     }
 
     // ------------------------------------------------------ manual grading
+    /** An attempt the learner is still working on; it cannot be graded yet. */
+    public static function isOpen(array $submission): bool
+    {
+        return (string) ($submission['status'] ?? '') === 'in_progress';
+    }
+
     public static function gradeAnswer(int $submissionId, int $answerId, float $points, string $feedback): void
     {
         if (!is_finite($points)) {
@@ -891,7 +1062,9 @@ final class AssessmentService
             'UPDATE assessment_answers a
                JOIN assessment_questions q ON q.id = a.question_id
                 SET a.points_awarded = LEAST(GREATEST(?, 0), q.points), a.feedback = ?
-              WHERE a.id = ? AND a.submission_id = ?',
+              WHERE a.id = ? AND a.submission_id = ?
+                AND EXISTS (SELECT 1 FROM assessment_submissions s
+                             WHERE s.id = a.submission_id AND s.status <> "in_progress")',
             [$points, self::fitText($feedback), $answerId, $submissionId]
         );
     }
@@ -900,7 +1073,7 @@ final class AssessmentService
     public static function finalizeGrade(int $submissionId, int $graderId): void
     {
         $sub = self::getSubmission($submissionId);
-        if ($sub === null) {
+        if ($sub === null || self::isOpen($sub)) {
             return;
         }
         $total = (float) Database::run(
@@ -909,7 +1082,8 @@ final class AssessmentService
         )->fetchColumn();
 
         Database::run(
-            'UPDATE assessment_submissions SET score = ?, status = "graded", graded_at = NOW(), graded_by = ? WHERE id = ?',
+            'UPDATE assessment_submissions SET score = ?, status = "graded", graded_at = NOW(), graded_by = ?
+              WHERE id = ? AND status <> "in_progress"',
             [$total, $graderId, $submissionId]
         );
 
@@ -941,7 +1115,7 @@ final class AssessmentService
     public static function setScore(int $submissionId, float $score, int $graderId): float
     {
         $sub = self::getSubmission($submissionId);
-        if ($sub === null) {
+        if ($sub === null || self::isOpen($sub)) {
             return 0.0;
         }
         $max = ($sub['max_score'] ?? null) !== null ? (float) $sub['max_score'] : null;
@@ -950,7 +1124,8 @@ final class AssessmentService
         $score = max(0.0, $max !== null && $max > 0 ? min($score, $max) : $score);
 
         Database::run(
-            'UPDATE assessment_submissions SET score = ?, status = "graded", graded_at = NOW(), graded_by = ? WHERE id = ?',
+            'UPDATE assessment_submissions SET score = ?, status = "graded", graded_at = NOW(), graded_by = ?
+              WHERE id = ? AND status <> "in_progress"',
             [$score, $graderId, $submissionId]
         );
 

@@ -49,9 +49,9 @@ feel is clean and fully re-brandable.
 The admin **Lockdown** console configures a ModSecurity web application firewall
 that runs two complementary models:
 
-- **Known-bad filter** — the OWASP Core Rule Set (negative model), enforcing by
+- **Known-bad filter**: the OWASP Core Rule Set (negative model), enforcing by
   default, with per-path exceptions for rich-content editors.
-- **Positive security model (allowlist)** — allow only the application's known
+- **Positive security model (allowlist)**: allow only the application's known
   paths, HTTP methods, and parameter names and deny everything else. The
   allowlist is *learned* from real usage, staged in a detection-only mode until
   no legitimate request is flagged, then enforced. A default allowlist of the
@@ -250,8 +250,9 @@ There are two ways to move or recover an instance:
 
 The **Try It Now** button on a lesson boots a fresh, disposable container, drops
 the learner into it in the browser through Guacamole (a terminal for SSH labs or
-a full desktop for GUI labs), and destroys it when the session ends, times out,
-or the tab closes. The LMS never touches Docker itself. All container lifecycle
+a full desktop for GUI labs), and destroys it when its time limit runs out or
+when the same learner starts another lab. Closing the tab does not end it, and
+there is no End button for container labs. The LMS never touches Docker itself. All container lifecycle
 lives on one or more **lab nodes**; the LMS talks to a node's broker over the
 network with a shared secret.
 
@@ -269,6 +270,11 @@ The `labs/` directory is the deployable node package, and
 installs Docker, generates the node's secrets, builds the lab images, creates the
 isolated lab networks, initializes the Guacamole database (and rotates its admin
 password), and brings up the stack. It is idempotent, so it is safe to re-run.
+
+A lab node needs Ubuntu 22.04 or later, 4 GB of memory or more and at least
+40 GB of free disk: the desktop lab image alone is about 8 GB, and building it
+needs twice that. The first run builds every image and can take an hour on a
+small machine. The script stops early when the disk is too small.
 
 On the remote (or local) lab host, as root:
 
@@ -289,6 +295,10 @@ fetches the pinned certificate, and its web server then refuses a lab node that
 presents any other one. When the script finishes it prints a connection block
 with everything the LMS needs, the fingerprint included.
 
+A fingerprint that is well formed but wrong is still saved. The LMS then shows
+a warning with the fingerprint the node actually presented, and **Test** in the
+node's row says the same, so compare the two with what the installer printed.
+
 ### Getting the secret
 
 `deploy_broker.sh` generates the node's secrets on first run into `labs/.env`,
@@ -305,38 +315,109 @@ You get both from either place:
 - The connection block the script prints at the end of a run, or
 - Directly from the node: `sudo cat /opt/lms-labs/.env`
 
-The block looks like this (values are examples):
+The block looks like this (values are examples). Its labels are the labels of
+the form in the LMS:
 
 ```
 ============================================================
   LAB NODE READY on lab-node-1  (10.0.0.20)
 
-    Name:                 lab-node-1
-    Mode:                 Remote
-    Broker URL:           https://10.0.0.20:9443
-    Broker shared secret: 3f9c...   (BROKER_SECRET)
-    Guacamole URL:        https://10.0.0.20:8443
-    Guacamole API URL:    https://10.0.0.20:8443
+  Register it in the LMS:
+    Admin -> Integrations -> Live Labs, tab "Lab nodes", card "Add a node"
+    (saving under the name of an existing node updates that node)
+  ----------------------------------------------------------
+    Name:               lab-node-1
+    Mode:               Remote server
+    Broker URL:         https://10.0.0.20:9443
+    Broker shared secret: 3f9c...
+    Guacamole URL (TLS front): https://10.0.0.20:8443
+    Guacamole API URL:  https://10.0.0.20:8443
     Node certificate fingerprint (SHA-256):
-                          4A:1F:...:9C
-    Guacamole JSON secret: a1b2...  (JSON_SECRET_KEY)
-    Capacity:             10
+                        4A:1F:...:9C
+    Guacamole JSON secret (32 hex): a1b2...
+    Capacity (max concurrent labs): 10
+  ----------------------------------------------------------
+    Leave "Remote broker auth (optional)" blank and "Enabled" ticked.
+    Click "Add node", then "Test" in the node's row.
+
+    Guacamole admin console: https://10.0.0.20:8443   (guacadmin / 5e7d...)
+
+  The Guacamole admin console is also on http://127.0.0.1:8082 on this node.
+  This block holds three secrets. Do not paste it into a ticket or a chat.
 ============================================================
 ```
 
+The block holds three secrets: the broker shared secret, the Guacamole JSON
+secret and the Guacamole administrator password. Treat it like a root password
+and clear it from your terminal history or logs once the node is registered.
+
 ### Register the node in the LMS
 
-In the admin console, go to **Integrations -> Live Labs -> Add or update a node**
-and paste the values from the connection block: name, mode (Remote), broker URL
-and shared secret, the Guacamole URL and API URL, the certificate fingerprint,
-the JSON secret, and a capacity
-(max concurrent labs on that node). Use **Test connection** to confirm the LMS
-can reach the broker before saving. Repeat to add more nodes to the pool.
+In the admin console, go to **Integrations -> Live Labs**, tab **Lab nodes**,
+card **Add a node**, and paste the values from the connection block into the
+fields with the same labels: **Name**, **Mode** (Remote server), **Broker URL**,
+**Broker shared secret**, **Guacamole URL (TLS front)**, **Guacamole API URL**,
+**Node certificate fingerprint (SHA-256)**, **Guacamole JSON secret (32 hex)**
+and **Capacity (max concurrent labs)**. Leave **Remote broker auth (optional)**
+blank and **Enabled** ticked. Adding a node under an existing name overwrites
+that node. Repeat to add more nodes to the pool.
+
+Click **Add node**, then click **Test** in the node's row. Test checks the
+broker URL, shared secret and certificate fingerprint only; it does not check
+the Guacamole URLs or the JSON secret. The real proof is launching a lab. Test
+tells these cases apart:
+
+| Test says | Meaning |
+|---|---|
+| Broker reachable and the shared secret was accepted | The node is ready. The capacity shown is the lower of the LMS value and the broker's own limit. |
+| Cannot connect to the broker | Wrong address or port, the node is down, or the node firewall does not list the address the LMS connects from (see `LMS_ADDRS` below). A dropped connection times out after a few seconds. |
+| The node's certificate does not match the fingerprint on file | The message shows the fingerprint the node presented and the one on file. Compare them with the installer's block. |
+| No certificate fingerprint is set | A self-signed node needs the fingerprint. The message shows the one the node presented. |
+| The broker refused the shared secret (HTTP 401) | Type the broker shared secret again. |
+| The broker behind its TLS front did not answer (HTTP 502) | The broker container is not running on the node. |
 
 A lesson opts in to a lab from the **Live Lab (Try It Now)** panel in the lesson
-editor (image, protocol, TTL, idle timeout, and whether the lab gets internet).
-Insert the button into the lesson body with the rich-text editor's **Try-It Lab**
-control, which drops a `[[trylab]]` shortcode.
+editor (**Machine image**, **Access**, **Time limit**, **Internet access**). The
+panel also has an **Idle timeout** field: it is saved but not enforced, so an
+idle lab is not ended early. Insert the button into the lesson body with the
+rich-text editor's **Try-It Lab** control, which drops a `[[trylab]]` shortcode.
+The button appears only where `[[trylab]]` is placed; enabling the lab alone
+shows nothing to the learner. The shortcode works in the body of a Text lesson
+and in the notes of a Video lesson.
+
+A lab attached to a Text or Video lesson is optional practice: the learner can
+mark the lesson complete without launching it. Only the **Live Lab** lesson
+type requires one launch before it can be completed.
+
+How a lab ends: its time limit runs out (the container is removed within about
+a minute), or the same learner starts another lab, which replaces it once the
+new one is running. A launch that fails leaves the learner's running lab alone.
+There is no End button, closing the tab does not end the lab, and a tab left
+open past the limit shows the gateway's own error until it is reloaded.
+
+What the installer does not set up:
+
+- It builds two images, `kali-lab-ssh` and `kali-lab-gui`. The editor's image
+  list is only a menu and also offers images the installer does not build, such
+  as `rocky-lab-ssh`. Build or pull those on every node first.
+- Group (Ansible) labs need the Sysbox runtime on the node
+  (`LAB_SYSBOX_RUNTIME=sysbox-runc` in `labs/.env`) plus the
+  `rocky-ansible-control` and `rocky-ansible-node` images.
+- The "(+ lab services)" option of an internet access rule needs the
+  `lab-fwnet` network and the `lab-egress-allowlist` script on the node.
+  Without them such a lab still starts, with the rule's allowlist only.
+
+When a launch fails the learner sees one of five fixed sentences, and the
+broker's own reason is recorded for staff in the audit log (action
+`guac_lab_launch_failed`):
+
+| Learner sees | Cause |
+|---|---|
+| All lab servers are busy right now. | Every enabled node is at capacity. |
+| This lab is not installed on the lab server yet. | The image is missing on the node. |
+| This lab needs a feature that is not set up on the lab server yet. | A group lab on a node without Sysbox. |
+| The lab server could not be reached. | No enabled node answered, or its certificate or address is wrong. |
+| The lab could not be started right now. | Anything else, for example the wrong Access for the image. |
 
 ### Create your own lab image (step by step)
 
@@ -479,12 +560,33 @@ separate origin.
 
 The node's ports (`8443` and `9443`) must only be reachable from the LMS host. `deploy_broker.sh` asks for the LMS address (or takes it from
 `LMS_HOST_IP`) and installs `lab-node-guard.sh`, which limits those ports to that
-address and cuts the lab networks off from the node itself. The address lives in
+address and cuts the lab networks off from the node itself: the host, the
+published ports and the node's own containers. A lab cannot open a connection
+to the broker, guacd, the Docker socket proxy or the Guacamole database; the
+broker and guacd can still reach the labs. The address lives in
 `/etc/lms-lab-guard.conf`:
 
 ```bash
 LMS_ADDRS="<LMS_HOST_IP>"
 ```
+
+- `LMS_ADDRS` must be the source address the node actually sees when the LMS
+  connects. Behind NAT, a load balancer or a port forwarder that is not the
+  LMS's own address. To find it, watch the node while you click **Test**:
+  `sudo tcpdump -ni any 'tcp port 9443 and tcp[tcpflags] & tcp-syn != 0'`.
+- It can hold several IPv4 addresses or CIDRs, separated by spaces:
+  `LMS_ADDRS="10.0.0.10 10.0.0.11 192.168.5.0/24"`. `LMS_HOST_IP` accepts the
+  same list (spaces or commas) on the first run. On a later run the file is
+  kept as it is and `LMS_HOST_IP` is ignored, so edit the file.
+- A change applies by itself: a timer runs the guard every 30 seconds and at
+  boot. To apply it at once and see the result, run
+  `sudo /usr/local/sbin/lab-node-guard.sh`.
+- The symptom of a wrong address is a timeout: **Test** in the LMS says
+  "Cannot connect to the broker" after a few seconds, and `curl` from the LMS
+  host to port `9443` hangs.
+- The guard fails closed. If it cannot be applied, or the filter that keeps
+  labs apart cannot be loaded (it needs `nftables`), the installer stops and
+  takes ports `8443` and `9443` down again.
 
 Do not rely on `ufw` for this. Docker publishes ports through its own firewall
 chains, which are checked before `ufw` rules, so a `ufw` rule alone does not
@@ -498,9 +600,26 @@ internet lab reaches on your private networks. The node's guard firewall
 enforces the list.
 
 Lab containers already run isolated: an internal network with no internet by
-default (a lesson opts in per lab), inter-container comms off, memory/CPU/pid
-caps, dropped Linux capabilities, no host bind mounts, a random per-container
-credential, and teardown on every session so nothing carries between learners.
+default (a lesson opts in per lab), memory/CPU/pid caps, dropped Linux
+capabilities, no host bind mounts, a random per-container credential, and
+teardown on every session so nothing carries between learners. Labs on a shared
+network cannot reach each other, and they cannot open connections to the
+node's broker and guacd containers on the lab network (bridge firewall rules
+from the guard). With `LAB_ISOLATE=off` or without the guard those rules are
+absent, and only the broker secret stands between a lab and the broker.
+
+An "Allow only" lab can use the gateway port of its own rule and no other: the
+broker records each lab's address and port, and the gateway refuses a lab on
+any other rule's port.
+
+The lab screen address is a bearer link. Anyone who holds a lab's full URL
+(the 128-bit random ticket in the path plus the session token in the fragment)
+can use that lab without signing in to the LMS until the lab's time limit
+ends; the ticket alone only reaches the gateway's sign-in page. The token is
+never sent to a server by the browser and the LMS shows the URL only to the
+lab's owner, so treat a copied lab URL like a password, keep time limits
+short, and serve labs from their own address with `LAB_URL` so a lab page
+cannot read the LMS session.
 
 ## AI assistant access (MCP)
 

@@ -30,7 +30,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     if ($action === 'save_theme') {
-        Settings::set('app_name', trim((string) ($_POST['app_name'] ?? 'LMS Platform')));
+        // A blank name would leave the header and every email without one.
+        $appName = is_string($_POST['app_name'] ?? null) ? mb_substr(trim($_POST['app_name']), 0, 100) : '';
+        if ($appName === '') {
+            $error = 'Enter a site name. The other theme settings were saved.';
+        } else {
+            Settings::set('app_name', $appName);
+        }
 
         foreach ($colorKeys as $key) {
             $current = Theme::current()[$key];
@@ -44,7 +50,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $radius = (string) ($_POST['border_radius'] ?? '10px');
         Settings::set('border_radius', preg_match('/^\d{1,3}px$/', $radius) ? $radius : '10px');
 
-        $success = 'Theme saved.';
+        if ($error === '') {
+            $success = 'Theme saved.';
+        }
     }
 
     if ($action === 'save_assets') {

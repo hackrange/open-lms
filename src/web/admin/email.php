@@ -212,7 +212,7 @@ require __DIR__ . '/../includes/layout/header.php';
             <label for="app_base_url">Site URL for email links</label>
             <input class="form-control" type="url" id="app_base_url" name="app_base_url"
                    value="<?= e($baseUrl) ?>" placeholder="https://lms.your-domain.com">
-            <p class="muted" style="margin-top:4px;">Used to build links in emails. Leave blank to omit links.</p>
+            <p class="muted" style="margin-top:4px;">Used to build links in emails. Leave blank to use the site address from the configuration file.</p>
         </div>
         <div class="form-group">
             <label style="font-weight:normal;">
@@ -243,7 +243,7 @@ require __DIR__ . '/../includes/layout/header.php';
             <div class="form-group"><label for="reminder_inactive_days">Remind after inactivity (days)</label>
                 <input class="form-control" type="number" id="reminder_inactive_days" name="reminder_inactive_days"
                        min="1" max="365" value="<?= e((string) $reminderDays) ?>"></div>
-            <div class="form-group"><label for="reminder_hour">Reminder hour (UTC, 0-23)</label>
+            <div class="form-group"><label for="reminder_hour">Reminder hour (0-23, <?= e(date_default_timezone_get()) ?>)</label>
                 <input class="form-control" type="number" id="reminder_hour" name="reminder_hour"
                        min="0" max="23" value="<?= e((string) $reminderHour) ?>"></div>
         </div>

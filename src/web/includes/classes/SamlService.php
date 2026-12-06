@@ -154,6 +154,8 @@ final class SamlService
         $errors = $auth->getErrors();
         if (!empty($errors)) {
             AuditLog::record('saml_slo_error', null, null, null, implode(', ', $errors) . ' ' . $auth->getLastErrorReason());
+            // A message that failed validation must not end the session.
+            \redirect('/auth/login.php');
         }
         // processSLO redirects and exits on success; this is the fallback path.
         Auth::logout();

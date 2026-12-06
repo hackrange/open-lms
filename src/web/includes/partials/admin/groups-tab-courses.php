@@ -77,7 +77,7 @@ $allCourses   = CourseService::listAll();
                     Class has not started. Nothing is open yet.
                     <?php if ($pos['next'] !== null): ?>
                         First up: <?= e((string) $pos['next']['title']) ?>,
-                        <?= e(strtolower(DripService::unlockLabel($pos['next_at'])) ?: 'available now') ?>.
+                        <?= e(lcfirst(DripService::unlockLabel($pos['next_at'])) ?: 'available now') ?>.
                     <?php endif; ?>
                 <?php else: ?>
                     <i class="bi bi-calendar-week"></i>
@@ -85,7 +85,7 @@ $allCourses   = CourseService::listAll();
                     (<?= e((string) $pos['position']) ?> of <?= e((string) $pos['total']) ?>).
                     <?php if ($pos['next'] !== null && $pos['next_at'] !== null): ?>
                         Next: <?= e((string) $pos['next']['title']) ?>,
-                        <?= e(strtolower(DripService::unlockLabel($pos['next_at'])) ?: 'available now') ?>.
+                        <?= e(lcfirst(DripService::unlockLabel($pos['next_at'])) ?: 'available now') ?>.
                     <?php else: ?>
                         Everything is open.
                     <?php endif; ?>

@@ -128,7 +128,11 @@ require __DIR__ . '/../includes/layout/header.php';
     <?php endif; ?>
 
     <?php if (!empty($_GET['completed'])): ?>
-        <div class="alert alert-success"><i class="bi bi-trophy"></i> You have completed this course. Well done!</div>
+        <?php if ((int) (\Lms\LessonService::courseProgress($uid, (int) $course['id'])['percent'] ?? 0) >= 100): ?>
+            <div class="alert alert-success"><i class="bi bi-trophy"></i> You have completed this course. Well done!</div>
+        <?php else: ?>
+            <div class="alert alert-info"><i class="bi bi-check2-circle"></i> You have finished everything that is open to you so far. The rest of the course is listed below.</div>
+        <?php endif; ?>
     <?php endif; ?>
 
     <?php if (!empty($course['description'])): ?>

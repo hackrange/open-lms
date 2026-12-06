@@ -466,15 +466,17 @@ final class CourseService
         $newId = self::create($userId, self::copyTitle((string) $course['title']), (string) ($course['summary'] ?? ''));
         Database::run(
             'UPDATE courses SET description = ?, visibility = ?, issues_certificate = ?,
-                    certificate_hours = ?, allow_self_enroll = ?,
-                    enrollment_open = ?, enrollment_closed_message = ?
+                    certificate_hours = ?, require_assessment_pass = ?, allow_self_enroll = ?,
+                    allow_access_request = ?, enrollment_open = ?, enrollment_closed_message = ?
              WHERE id = ?',
             [
                 (string) ($course['description'] ?? ''),
                 $course['visibility'] ?? 'restricted',
                 (int) ($course['issues_certificate'] ?? 1),
                 self::normalizeHours($course['certificate_hours'] ?? null),
+                (int) ($course['require_assessment_pass'] ?? 0),
                 (int) ($course['allow_self_enroll'] ?? 0),
+                (int) ($course['allow_access_request'] ?? 0),
                 (int) ($course['enrollment_open'] ?? 1),
                 $course['enrollment_closed_message'] ?? null,
                 $newId,
@@ -501,6 +503,7 @@ final class CourseService
             }
         }
 
+        $lessonMap = [];
         foreach (ChapterService::listByCourse($courseId) as $chapter) {
             $newChId = ChapterService::create($newId, (string) $chapter['title']);
             ChapterService::setDrip($newChId, (int) ($chapter['drip_days'] ?? 0));
@@ -522,6 +525,8 @@ final class CourseService
                 $newLessonId = LessonService::createWithContent(
                     $newChId, $newId, trim((string) $lesson['title']) === '' ? 'Untitled lesson' : (string) $lesson['title'], (string) $lesson['lesson_type'], $content
                 );
+                $lessonMap[(int) $lesson['id']] = $newLessonId;
+                AssessmentService::copyQuestions((int) $lesson['id'], $newLessonId);
                 $assets = Database::run(
                     'SELECT la.media_asset_id FROM lesson_assets la
                        JOIN media_assets m ON m.id = la.media_asset_id
@@ -541,6 +546,8 @@ final class CourseService
                 }
             }
         }
+
+        AssessmentService::remapStudyLinks($lessonMap);
 
         Database::run(
             'INSERT INTO course_glossary (course_id, term, aliases, definition, created_by)

@@ -172,7 +172,7 @@ $fmtSize = static function (int $b): string {
     return round($b / 1024, 1) . ' KB';
 };
 
-$pageTitle   = 'Backup and Restore';
+$pageTitle   = 'Backup & Restore';
 $currentPage = 'backup';
 require __DIR__ . '/../includes/layout/header.php';
 ?>
@@ -253,7 +253,7 @@ require __DIR__ . '/../includes/layout/header.php';
     <h3><i class="bi bi-database-up"></i> Upload and restore</h3>
     <p class="muted">
         Restore from a .sql dump or a full .tar.gz archive taken on this or another instance. Encrypted secrets
-        (TOTP seeds, SAML and SCIM keys) only decrypt when the target instance shares the source encryption key;
+        (TOTP seeds, SAML keys, the SMTP password, Microsoft, OIDC and Turnstile secrets, and stored lab credentials) only decrypt when the target instance shares the source encryption key;
         a full archive records a key fingerprint and warns you on a mismatch. Local password logins always work.
     </p>
     <form method="post" action="/admin/backup.php" enctype="multipart/form-data" id="upload-restore-form" data-bk="upload" data-bk-title="Uploading and restoring"
@@ -284,7 +284,7 @@ require __DIR__ . '/../includes/layout/header.php';
                     <code>encryption.key</code> value from the source <code>config.php</code>
                     (at <code>/persistent/config/config.php</code>) into the new instance's <code>config.php</code>,
                     then restart its container. The key lives in the file, not the database, so encrypted secrets
-                    (TOTP seeds, SAML and SCIM keys) only decrypt when the keys match. If you skip this step, local
+                    (TOTP seeds, SAML keys, the SMTP password, Microsoft, OIDC and Turnstile secrets, and stored lab credentials) only decrypt when the keys match. If you skip this step, local
                     password logins still work, but those secrets will not.
                 </li>
                 <li>

@@ -53,6 +53,27 @@ $syncNetRules = static function (): string {
         : "Synced to {$ok} node(s); {$fail} did not respond.";
 };
 
+/** A SHA-256 fingerprint the way openssl prints it. */
+$fpShow = static fn (string $hex): string => $hex === ''
+    ? '(no certificate)' : strtoupper(implode(':', str_split($hex, 2)));
+
+/** What is wrong with a node's certificate check, or '' when nothing is. */
+$tlsProblem = static function (array $fault, ?string $pin) use ($fpShow): string {
+    if ($fault['fault'] === 'pin_mismatch') {
+        return 'the node\'s certificate does not match the fingerprint on file. The node presented '
+            . $fpShow($fault['presented']) . '; the fingerprint on file is ' . $fpShow((string) NodeTls::normalize($pin))
+            . '. Compare both with the fingerprint the installer printed on the node (or run its'
+            . ' deploy_broker.sh again to print it), then correct Node certificate fingerprint (SHA-256).';
+    }
+    if ($fault['fault'] === 'no_pin') {
+        return 'no certificate fingerprint is set, and the node\'s certificate is not signed by a public authority,'
+            . ' so the connection is refused. The node presented ' . $fpShow($fault['presented'])
+            . '. If that is the fingerprint the installer printed on the node, paste it into'
+            . ' Node certificate fingerprint (SHA-256).';
+    }
+    return '';
+};
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_POST['lab_action'] ?? '') === '') {
     return;
 }
@@ -84,10 +105,21 @@ switch ((string) $_POST['lab_action']) {
             break;
         }
         try {
-            LabNodeService::save($_POST);
+            $savedId = LabNodeService::save($_POST);
             // Give the /lab proxy the node's pinned certificate (or drop it).
             NodeTls::syncProxyCerts();
             $notice = 'Lab node saved.';
+            // An unreachable node is not a reason to warn; a wrong certificate is.
+            $saved = LabNodeService::getNode($savedId);
+            if ($saved !== null && stripos((string) $saved['broker_url'], 'https://') === 0) {
+                $problem = $tlsProblem(
+                    BrokerClient::tlsFault((string) $saved['broker_url'], $saved['tls_fingerprint'] ?? null),
+                    $saved['tls_fingerprint'] ?? null
+                );
+                if ($problem !== '') {
+                    $warning = 'The node was saved, but it will not work yet: ' . $problem;
+                }
+            }
         } catch (\Throwable $e) {
             $error = 'Could not save the node.';
         }
@@ -123,13 +155,35 @@ switch ((string) $_POST['lab_action']) {
 
     case 'test_node':
         $node = LabNodeService::getNode((int) ($_POST['node_id'] ?? 0));
-        $health = $node !== null ? BrokerClient::health($node) : null;
-        if ($health !== null && !empty($health['ok'])) {
-            $notice = 'Broker reachable: ' . (int) ($health['running'] ?? 0)
-                    . ' running of ' . (int) ($health['capacity'] ?? 0) . ' capacity.';
-        } else {
-            $error = 'The broker did not respond. Check the URL and shared secret.';
+        if ($node === null) {
+            $error = 'That lab node no longer exists.';
+            break;
         }
+        $health = BrokerClient::health($node);
+        $result = BrokerClient::lastResult();
+        if ($health !== null && !empty($health['ok'])) {
+            $notice = 'Broker reachable and the shared secret was accepted: ' . (int) ($health['running'] ?? 0)
+                    . ' running of ' . min((int) ($health['capacity'] ?? 0), (int) $node['capacity']) . ' capacity'
+                    . ' (the lower of this page\'s Capacity, ' . (int) $node['capacity']
+                    . ', and the broker\'s own limit, ' . (int) ($health['capacity'] ?? 0) . ').';
+            break;
+        }
+        $error = match ($result['fault']) {
+            'unreachable'  => 'Cannot connect to the broker. Check the Broker URL and port, that the node is running,'
+                            . ' and that the node\'s firewall lets this server in: LMS_ADDRS in /etc/lms-lab-guard.conf'
+                            . ' on the node must list the address this server\'s connections arrive from.',
+            'pin_mismatch',
+            'no_pin'       => 'The node answered, but ' . $tlsProblem($result, $node['tls_fingerprint'] ?? null),
+            'unauthorized' => 'The broker answered, but refused the shared secret (HTTP ' . (int) $result['status']
+                            . '). Type the Broker shared secret from the node again and save.',
+            'no_answer'    => 'The node accepted the connection, but the broker did not answer. Check the Broker URL'
+                            . ' and that the broker is running on the node.',
+            default        => in_array((int) $result['status'], [502, 503, 504], true)
+                ? 'The node answered, but the broker behind its TLS front did not (HTTP ' . (int) $result['status']
+                  . '). Check that the broker container is running on the node.'
+                : 'Something answered at the Broker URL, but not as a lab broker (HTTP ' . (int) $result['status']
+                  . '). Check that the Broker URL points at the broker port (9443 on a remote node).',
+        };
         break;
 
     case 'add_image':
@@ -212,6 +266,11 @@ switch ((string) $_POST['lab_action']) {
             $error = 'The Proxmox certificate fingerprint must be a SHA-256 fingerprint: 64 hex digits, with or without colons.';
             break;
         }
+        $pveInputError = PveNodeService::inputError($_POST);
+        if ($pveInputError !== null) {
+            $error = $pveInputError;
+            break;
+        }
         PveNodeService::save($_POST);
         // Fetch the pinned Proxmox certificate for the console proxy.
         NodeTls::syncProxyCerts();
@@ -249,8 +308,10 @@ switch ((string) $_POST['lab_action']) {
             $error = 'Pick a Proxmox server to seed.';
         } elseif ($startVmid <= 0 || $ipPrefix === '' || $ipStart <= 0) {
             $error = 'Seeding needs a start VMID, an IP prefix (e.g. 10.0.20.) and a start octet.';
-        } elseif (!preg_match('/^[a-z][a-z0-9-]{0,24}$/', $namePrefix)
-            || !preg_match('/^(\d{1,3}\.){3}$/', $ipPrefix)
+        } elseif (PveNodeService::inputError($pnode) !== null) {
+            $error = 'This server\'s resource pool or baseline snapshot is not a valid Proxmox name. Edit the server and save it again before seeding.';
+        } elseif (!preg_match('/\A[a-z][a-z0-9-]{0,24}\z/', $namePrefix)
+            || !preg_match('/\A([0-9]{1,3}\.){3}\z/', $ipPrefix)
             || $ipStart + $count - 1 > 254
             || filter_var($ipPrefix . $ipStart, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
             // These go into commands the broker runs on the Proxmox host:

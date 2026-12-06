@@ -10,7 +10,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/init.php';
 
-use Lms\Auth;
+// Can end the session on a GET, so it must not load from an image or frame tag.
+\Lms\Security::refuseEmbeddedRequest();
+
 use Lms\SamlService;
 
 // No SAML message: treat it as a plain sign-out link.
@@ -19,9 +21,8 @@ if (!isset($_GET['SAMLRequest']) && !isset($_GET['SAMLResponse'])
     redirect('/auth/logout.php');
 }
 
-// SAML disabled: log out locally.
+// SAML disabled: there is no message to act on, so the session is left alone.
 if (!SamlService::isEnabled()) {
-    Auth::logout();
     redirect('/auth/login.php');
 }
 

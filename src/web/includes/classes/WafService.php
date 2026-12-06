@@ -205,6 +205,7 @@ final class WafService
                 'enrollment_closed_message', 'enrollment_open', 'order'],
             '/courses/manage.php' => ['confirm_phrase', 'direction'],
             '/courses/people.php' => ['show'],
+            '/courses/request-access.php' => ['reason', 'accomplish', 'experience', 'commit_hours', 'notes'],
             '/courses/teams-messages.php' => ['id'],
             '/courses/teams-post.php' => ['course_token', 'message', 'message_id', 'parent_id', 'subject'],
             '/lessons/edit.php' => ['attachment_files', 'captions_file', 'lab_private_nets',

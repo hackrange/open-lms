@@ -68,7 +68,8 @@ $ownsQuestion = static function (int $qid) use ($lessonId): bool {
 /** Build an options array from posted fields for the given question type. */
 $optionsFromPost = static function (string $qtype): array {
     if ($qtype === 'true_false') {
-        $correct = (string) ($_POST['tf_correct'] ?? 'true');
+        // Nothing chosen saves no correct answer, which the editor then flags.
+        $correct = (string) ($_POST['tf_correct'] ?? '');
         return [
             ['label' => 'True',  'is_correct' => $correct === 'true'],
             ['label' => 'False', 'is_correct' => $correct === 'false'],
@@ -122,7 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $qid = AssessmentService::addQuestion($lessonId, $qtype, $prompt, $points, $required, $postedRemediation());
             if ($qtype === 'true_false') {
                 AssessmentService::setOptions($qid, [
-                    ['label' => 'True', 'is_correct' => true],
+                    ['label' => 'True', 'is_correct' => false],
                     ['label' => 'False', 'is_correct' => false],
                 ]);
             }

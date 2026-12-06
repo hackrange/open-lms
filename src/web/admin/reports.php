@@ -114,7 +114,7 @@ require __DIR__ . '/../includes/partials/report-audience-filter.php';
                     </td>
                     <td><?= e((string) $p['sessions']) ?></td>
                     <td><?= e((string) $p['locations']) ?></td>
-                    <td class="muted"><?= e((string) $p['last_seen']) ?></td>
+                    <td class="muted"><?= e(fmtDateTime((string) ($p['last_seen'] ?? ''))) ?></td>
                 </tr>
             <?php endforeach; ?>
         </table>
@@ -138,7 +138,7 @@ require __DIR__ . '/../includes/partials/report-audience-filter.php';
                     <td style="padding:6px 0;"><?= e((string) $pl['ip_address']) ?></td>
                     <td><?= e((string) $pl['sessions']) ?></td>
                     <td><?= e((string) $pl['users']) ?></td>
-                    <td class="muted"><?= e((string) $pl['last_seen']) ?></td>
+                    <td class="muted"><?= e(fmtDateTime((string) ($pl['last_seen'] ?? ''))) ?></td>
                 </tr>
             <?php endforeach; ?>
         </table>

@@ -18,6 +18,7 @@ final class EmailTemplateService
     public const KINDS = [
         'enroll'          => 'Enrollment email',
         'access_approved' => 'Approval email',
+        'access_declined' => 'Decline email',
         'enrollment_open' => 'Enrollment reopened email',
     ];
 
@@ -55,6 +56,20 @@ final class EmailTemplateService
                     . "{{button}}\n\n"
                     . "This is the only email you will get about it.  We are not keeping you on a list.",
                 'button_label' => 'Enroll now',
+            ];
+        }
+
+        if ($kind === 'access_declined') {
+            return [
+                'subject'      => 'Your application to {{course}}',
+                'heading'      => 'About your application',
+                'body'         => "Hi {{first_name}},\n\n"
+                    . "Thank you for applying to {{course}}. We have reviewed your application "
+                    . "and are not able to offer you a place at this time.\n\n"
+                    . "You are welcome to apply again later. The course page shows when "
+                    . "applications reopen for you.\n\n"
+                    . "{{button}}",
+                'button_label' => 'View the course',
             ];
         }
 

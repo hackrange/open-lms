@@ -261,7 +261,7 @@ require __DIR__ . '/includes/layout/header.php';
     </div>
 
     <!-- Two-factor -->
-    <div class="card">
+    <div class="card" id="totp">
         <h3><i class="bi bi-shield-lock"></i> Two-factor authentication</h3>
         <?php if ($totpEnabled): ?>
             <p class="muted">Two-factor authentication is <strong>enabled</strong>. To turn it off, confirm a current code from your authenticator.</p>

@@ -191,7 +191,7 @@ $bubble        = static fn (int $n): string => \Lms\NavUnreadService::bubble($n)
     <?php if ($canManageCourses): ?>
         <?php $sectionOpen('teaching', 'Teaching'); ?>
             <?php $navLink('manage-courses', '/courses/manage.php', 'bi-kanban', 'Manage Courses'); ?>
-            <?php $navLink('gradebooks', '/lessons/gradebooks.php', 'bi-table', 'Gradebook'); ?>
+            <?php $navLink('gradebooks', '/lessons/gradebooks.php', 'bi-table', 'Gradebooks'); ?>
             <?php if ($classInstructor): ?>
                 <?php $navLink('groups', '/admin/groups.php', 'bi-mortarboard', 'My Classes'); ?>
             <?php endif; ?>

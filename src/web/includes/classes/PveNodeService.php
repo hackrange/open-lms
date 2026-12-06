@@ -12,6 +12,55 @@ namespace Lms;
 
 final class PveNodeService
 {
+    // The broker places these two values in commands run on the Proxmox host.
+    private const POOL_RE     = '/\A[A-Za-z0-9][A-Za-z0-9_.-]{0,60}\z/';
+    private const SNAPSHOT_RE = '/\A[A-Za-z][A-Za-z0-9_-]{1,39}\z/';
+
+    /** Pool names, comma separated, in canonical form; '' for none; null when one is not a pool name. */
+    public static function cleanPool(mixed $raw): ?string
+    {
+        if ($raw !== null && !is_string($raw)) {
+            return null;
+        }
+        $raw = trim((string) $raw);
+        if ($raw === '') {
+            return '';
+        }
+        $pools = array_map('trim', explode(',', $raw));
+        foreach ($pools as $pool) {
+            if (preg_match(self::POOL_RE, $pool) !== 1) {
+                return null;
+            }
+        }
+        $clean = implode(',', $pools);
+        return strlen($clean) <= 120 ? $clean : null;
+    }
+
+    /** The snapshot name ('clean-baseline' when blank), or null when it is not a snapshot name. */
+    public static function cleanSnapshot(mixed $raw): ?string
+    {
+        if ($raw !== null && !is_string($raw)) {
+            return null;
+        }
+        $raw = trim((string) $raw);
+        if ($raw === '') {
+            return 'clean-baseline';
+        }
+        return preg_match(self::SNAPSHOT_RE, $raw) === 1 ? $raw : null;
+    }
+
+    /** Why this pool and snapshot cannot be used, or null when they can. */
+    public static function inputError(array $in): ?string
+    {
+        if (self::cleanPool($in['pool'] ?? null) === null) {
+            return 'The resource pool must be a Proxmox pool name (letters, digits, dot, dash and underscore, starting with a letter or digit, 61 characters at most). Separate several pools with commas.';
+        }
+        if (self::cleanSnapshot($in['snapshot'] ?? null) === null) {
+            return 'The baseline snapshot must be a Proxmox snapshot name: 2 to 40 letters, digits, dashes and underscores, starting with a letter.';
+        }
+        return null;
+    }
+
     /** One server row by id, or null. */
     public static function getNode(int $id): ?array
     {
@@ -190,6 +239,10 @@ final class PveNodeService
     /** Create or update a server from admin form input; blank secret fields keep the stored value. */
     public static function save(array $in): int
     {
+        $inputError = self::inputError($in);
+        if ($inputError !== null) {
+            throw new \InvalidArgumentException($inputError);
+        }
         $name     = trim((string) ($in['name'] ?? ''));
         $id       = (int) ($in['id'] ?? 0);
         $existing = $id > 0 ? self::getNode($id) : null;
@@ -211,9 +264,9 @@ final class PveNodeService
             'pve_host'         => trim((string) ($in['pve_host'] ?? '')) ?: null,
             'pve_node'         => trim((string) ($in['pve_node'] ?? '')) ?: null,
             'pve_token_enc'    => $keep('pve_token_enc', $in['pve_token'] ?? null),
-            'pool'             => trim((string) ($in['pool'] ?? '')) ?: null,
+            'pool'             => self::cleanPool($in['pool'] ?? null) ?: null,
             'template_vmid'    => ((int) ($in['template_vmid'] ?? 0)) ?: null,
-            'snapshot'         => trim((string) ($in['snapshot'] ?? '')) ?: 'clean-baseline',
+            'snapshot'         => self::cleanSnapshot($in['snapshot'] ?? null),
             'console_user'     => trim((string) ($in['console_user'] ?? '')) ?: null,
             'console_pass_enc' => $keep('console_pass_enc', $in['console_pass'] ?? null),
             'verify_ssl'       => !empty($in['verify_ssl']) ? 1 : 0,

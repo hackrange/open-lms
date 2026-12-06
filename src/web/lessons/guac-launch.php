@@ -116,6 +116,13 @@ if ($launch !== null) {
     exit;
 }
 
-// Sign-on exchange failed.
-http_response_code(502);
-echo json_encode(['ok' => false, 'message' => 'The lab could not be started right now. Please try again shortly.']);
+// Fixed sentences only; the reason itself is in the audit log for staff.
+$failure = (string) (GuacamoleService::lastLaunchFailure()['code'] ?? '');
+http_response_code($failure === 'full' ? 503 : 502);
+echo json_encode(['ok' => false, 'message' => match ($failure) {
+    'full'          => 'All lab servers are busy right now. Please try again in a few minutes.',
+    'image_missing' => 'This lab is not installed on the lab server yet. Please tell your instructor.',
+    'needs_sysbox'  => 'This lab needs a feature that is not set up on the lab server yet. Please tell your instructor.',
+    'unreachable'   => 'The lab server could not be reached. Please try again shortly, and tell your instructor if it keeps happening.',
+    default         => 'The lab could not be started right now. Please try again shortly.',
+}]);

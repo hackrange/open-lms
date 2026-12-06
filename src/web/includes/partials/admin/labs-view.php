@@ -89,7 +89,7 @@ $initialTab  = $pveEditNode !== null ? 'pve'
         <div style="overflow-x:auto;">
         <table style="width:100%; border-collapse:collapse;">
             <thead><tr>
-                <?php foreach (['Name', 'Mode', 'Broker', 'Guacamole', 'Cap', 'On', ''] as $h): ?>
+                <?php foreach (['Name', 'Mode', 'Broker', 'Guacamole', 'Capacity', 'Enabled', ''] as $h): ?>
                     <th style="text-align:left; border-bottom:1px solid var(--border); padding:6px;"><?= e($h) ?></th>
                 <?php endforeach; ?>
             </tr></thead>
@@ -97,7 +97,7 @@ $initialTab  = $pveEditNode !== null ? 'pve'
             <?php foreach ($nodes as $n): ?>
                 <tr<?= $editNode !== null && (int) $n['id'] === (int) $editNode['id'] ? ' style="background:var(--box);"' : '' ?>>
                     <td style="padding:6px;"><?= e((string) $n['name']) ?></td>
-                    <td style="padding:6px;"><?= e((string) $n['mode']) ?></td>
+                    <td style="padding:6px;"><?= $n['mode'] === 'remote' ? 'Remote server' : 'Local (this host)' ?></td>
                     <td style="padding:6px;"><code><?= e((string) $n['broker_url']) ?></code>
                         <?php if (\Lms\NodeTls::isPlainRemote((string) $n['broker_url']) || \Lms\NodeTls::isPlainRemote((string) ($n['guac_api_url'] ?? ''))): ?>
                             <br><small style="color:var(--warning, #b26a00);"><i class="bi bi-unlock"></i> Unencrypted to another host. Use https:// and the certificate fingerprint.</small>
@@ -146,8 +146,13 @@ $initialTab  = $pveEditNode !== null ? 'pve'
             <p style="margin-top:0;">You do not make these up.  When you turn a server into a lab node by
             running <code>deploy_broker.sh</code> on it, the installer generates every secret for you and prints
             a <strong>"LAB NODE READY"</strong> block at the end.  Copy each line from that block into the
-            matching field above.  (The built-in <strong>local</strong> node was set up the same way; its values
-            live in <code>labs/.env</code> on this server.)</p>
+            matching field below; the block uses the same labels as this form.  Leave
+            <strong>Remote broker auth (optional)</strong> blank.  Saving under the name of an existing node
+            updates that node.  A new installation has no node until you add one; the values of a node on
+            this server are in <code>labs/.env</code> in its lab folder.</p>
+            <p>After saving, click <strong>Test</strong> in the node's row.  Test checks the Broker URL, the
+            shared secret and the certificate fingerprint.  It does not check the two Guacamole addresses or
+            the JSON secret; launching a lab from a lesson is the real proof.</p>
         </div>
     </details>
     <form method="post">
@@ -205,7 +210,8 @@ $initialTab  = $pveEditNode !== null ? 'pve'
     <p class="muted">
         The machine images an author may attach to a lesson's <strong>Try It Now</strong> lab.
         The value on the left is the image's Docker tag; the label on the right is what authors
-        pick from in the lesson editor.  Each image must be present on <strong>every</strong> lab node
+        pick from in the lesson editor.  This list is only a menu: the lab node installer builds
+        <code>kali-lab-ssh</code> and <code>kali-lab-gui</code> and no other image.  Each image must be present on <strong>every</strong> lab node
         under the same tag &mdash; the recommended way is to build/commit it once and distribute it
         through the image registry (<code>docker push</code> once, then <code>docker pull</code> on
         each node and retag), so all nodes run byte-identical images.
@@ -349,7 +355,9 @@ $initialTab  = $pveEditNode !== null ? 'pve'
             <span class="muted" style="font-size:0.78rem; display:block;">
                 For course labs that use Kubernetes, the lab Git server or the lab package registry.
                 Those speak TLS on ports the gateway cannot carry, so the lab reaches that one host
-                directly; the host firewall still blocks every other destination.
+                directly; the host firewall still blocks every other destination.  This needs extra setup
+                on every lab node (the <code>lab-fwnet</code> network and the <code>lab-egress-allowlist</code>
+                script), which the node installer does not do.  Without it the lab starts with the allowlist only.
             </span>
         </div>
         <div class="form-group"><label for="nr_domains">Allowed domains</label>

@@ -118,9 +118,14 @@ final class ChapterService
             return null;
         }
         $newId = self::create((int) $chapter['course_id'], CourseService::copyTitle((string) $chapter['title'], self::TITLE_MAX));
+        $lessonMap = [];
         foreach (LessonService::listByChapter($id) as $lesson) {
-            LessonService::copyToChapter((int) $lesson['id'], $newId);
+            $copyId = LessonService::copyToChapter((int) $lesson['id'], $newId);
+            if ($copyId !== null) {
+                $lessonMap[(int) $lesson['id']] = $copyId;
+            }
         }
+        AssessmentService::remapStudyLinks($lessonMap);
         return $newId;
     }
 }

@@ -1,8 +1,9 @@
 <?php
 /**
  * Scheduled maintenance worker, run every minute by cron as www-data:
- * delivers queued mail, removes expired tokens and abandoned signups, and
- * once a day queues reminders for learners with unfinished courses.
+ * delivers queued mail, finalizes expired timed exam attempts, removes expired
+ * tokens and abandoned signups, and once a day queues reminders for learners
+ * with unfinished courses.
  *
  * Author: Tim Rice
  */
@@ -46,6 +47,16 @@ if ($freed > 0) {
 $orphans = Lms\FlashcardService::purgeOrphans();
 if ($orphans > 0) {
     cron_log("flashcards: removed {$orphans} card(s) for learners no longer in the course");
+}
+
+// 1c. Timed exams whose learner never came back: grade what was autosaved.
+try {
+    $closed = Lms\AssessmentService::finalizeExpired();
+    if ($closed > 0) {
+        cron_log("exams: finalized {$closed} expired attempt(s)");
+    }
+} catch (\Throwable $e) {
+    cron_log('exams: finalize skipped: ' . get_class($e));
 }
 
 // 2. Expire old tokens (used, or past expiry for more than a day).

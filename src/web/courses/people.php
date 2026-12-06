@@ -123,16 +123,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($action === 'message_group' && !$isAdmin
-        && \Lms\RateLimiter::isLocked('groupmsg:' . $uid)) {
-        // Rate limit, so the school address cannot be used for bulk mail.
-        $error = 'You have sent several group messages in the last hour. Please wait before sending another.';
+    if ($action === 'message_group' && !GroupService::allowMessage($uid)) {
+        $error = GroupService::MESSAGE_LIMIT_ERROR;
         $action = '';
     }
     if ($action === 'message_group') {
-        if (!$isAdmin) {
-            \Lms\RateLimiter::recordFailure('groupmsg:' . $uid, 6, 3600);
-        }
         // Only the groups assigned to this course and the people enrolled in
         // it can be written to, whatever the form posts.
         $msgAllowedGroups = array_map(

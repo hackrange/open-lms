@@ -175,6 +175,8 @@ if ($action === 'create_group') {
 } elseif ($action === 'chat_remove' && $gid > 0) {
     ChatService::removeForGroup($actorId, $gid);
     $notice = 'Channel removed. It is archived in chat within a minute, with its history kept.';
+} elseif ($action === 'message_group' && $gid > 0 && !GroupService::allowMessage($actorId)) {
+    $error = GroupService::MESSAGE_LIMIT_ERROR;
 } elseif ($action === 'message_group' && $gid > 0) {
     // Recipients are limited to this group's roster.
     $msgAllowedGroups = [$gid];

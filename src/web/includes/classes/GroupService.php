@@ -304,6 +304,26 @@ final class GroupService
         return Acl::hasPermission($userId, 'group.instruct') && self::isInstructor($userId, $groupId);
     }
 
+    public const MESSAGE_LIMIT_ERROR = 'You have sent several group messages in the last hour. Please wait before sending another.';
+
+    /**
+     * Counts one group message for this sender and says whether it may go out.
+     * Anyone but an administrator gets 6 an hour, across every page that sends
+     * them, so the school address cannot be used for bulk mail.
+     */
+    public static function allowMessage(int $userId): bool
+    {
+        if (Acl::isAdmin($userId)) {
+            return true;
+        }
+        $key = 'groupmsg:' . $userId;
+        if (RateLimiter::isLocked($key)) {
+            return false;
+        }
+        RateLimiter::recordFailure($key, 6, 3600);
+        return true;
+    }
+
     /**
      * Returns [0] for an empty group, so an IN () matches nobody.
      *

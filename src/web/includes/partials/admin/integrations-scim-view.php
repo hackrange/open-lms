@@ -54,8 +54,8 @@ if (!defined('APP_ROOT')) { exit; }
             <?php foreach ($scimTokens as $t): ?>
                 <tr style="border-bottom:1px solid #eee;">
                     <td style="padding:6px 0;"><?= e((string) $t['label']) ?></td>
-                    <td class="muted"><?= e((string) $t['created_at']) ?></td>
-                    <td class="muted"><?= e((string) ($t['last_used_at'] ?? 'never')) ?></td>
+                    <td class="muted"><?= e(fmtDateTime((string) $t['created_at'])) ?></td>
+                    <td class="muted"><?= e(fmtDateTime($t['last_used_at'] ?? null) ?: 'never') ?></td>
                     <td><?php
                         $expired = ($t['expires_at'] ?? null) !== null && (\Lms\Database::epoch((string) $t['expires_at']) ?? 0) < time();
                         echo (int) $t['is_revoked'] === 1 ? 'Revoked' : ($expired ? 'Expired' : 'Active');

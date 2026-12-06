@@ -22,6 +22,7 @@ if (!Acl::isAdmin($actorId)) {
 // The partial handles its own POST and produces $error / $notice.
 $error  = '';
 $notice = '';
+$warning = '';
 require __DIR__ . '/../includes/partials/admin/labs-handle.php';
 
 $pageTitle   = 'Live Labs';
@@ -31,6 +32,7 @@ require __DIR__ . '/../includes/layout/header.php';
 
 <?php if ($error !== ''): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 <?php if ($notice !== ''): ?><div class="alert alert-success"><?= e($notice) ?></div><?php endif; ?>
+<?php if ($warning !== ''): ?><div class="alert alert-warning"><?= e($warning) ?></div><?php endif; ?>
 
 <?php require __DIR__ . '/../includes/partials/admin/labs-view.php'; ?>
 

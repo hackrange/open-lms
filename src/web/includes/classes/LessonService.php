@@ -165,16 +165,22 @@ final class LessonService
         if ($lesson === null) {
             return null;
         }
-        return self::insertCopy((int) $lesson['chapter_id'], $lesson, CourseService::copyTitle((string) $lesson['title'], self::TITLE_MAX));
+        $newId = self::insertCopy((int) $lesson['chapter_id'], $lesson, CourseService::copyTitle((string) $lesson['title'], self::TITLE_MAX));
+        AssessmentService::remapStudyLinks([$id => $newId]);
+        return $newId;
     }
 
-    /** Copy a lesson into another chapter, keeping its title. */
-    public static function copyToChapter(int $lessonId, int $chapterId): void
+    /**
+     * Copy a lesson into another chapter, keeping its title. Returns the new
+     * id; the caller settles study links once every lesson is copied.
+     */
+    public static function copyToChapter(int $lessonId, int $chapterId): ?int
     {
         $lesson = self::getById($lessonId);
-        if ($lesson !== null) {
-            self::insertCopy($chapterId, $lesson, (string) $lesson['title']);
+        if ($lesson === null) {
+            return null;
         }
+        return self::insertCopy($chapterId, $lesson, (string) $lesson['title']);
     }
 
     /** Create a draft lesson with explicit content. */
@@ -216,7 +222,19 @@ final class LessonService
                 (string) ($lesson['content'] ?? '{}'),
             ]
         );
-        return (int) Database::pdo()->lastInsertId();
+        $newId = (int) Database::pdo()->lastInsertId();
+
+        // The copy shares the source's media; a generated lesson PDF stays with its lesson.
+        Database::run(
+            'INSERT INTO lesson_assets (lesson_id, media_asset_id, position)
+             SELECT ?, la.media_asset_id, la.position
+               FROM lesson_assets la
+               JOIN media_assets m ON m.id = la.media_asset_id
+              WHERE la.lesson_id = ? AND m.lesson_pdf_for IS NULL',
+            [$newId, (int) $lesson['id']]
+        );
+        AssessmentService::copyQuestions((int) $lesson['id'], $newId);
+        return $newId;
     }
 
     /**
@@ -340,7 +358,7 @@ final class LessonService
             && $userId === (int) ($_SESSION['user_id'] ?? 0)) {
             return;
         }
-        $completedAt = $status === 'completed' ? date('Y-m-d H:i:s') : null;
+        $completedAt = $status === 'completed' ? gmdate('Y-m-d H:i:s') : null;
         Database::run(
             'INSERT INTO lesson_progress (user_id, lesson_id, course_id, status, completed_at)
              VALUES (?, ?, ?, ?, ?)

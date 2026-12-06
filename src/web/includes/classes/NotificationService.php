@@ -283,7 +283,7 @@ final class NotificationService
 
         // The survey, in definition order, grouped under its section headings.
         $section = '';
-        foreach (AccessRequestService::questions() as $q) {
+        foreach (AccessRequestService::questionsFor($answers) as $q) {
             if ((string) $q['section'] !== $section) {
                 if ($section !== '') {
                     $body .= '</table>';
@@ -462,6 +462,20 @@ final class NotificationService
     public static function accessRequestApproved(int $userId, array $course): void
     {
         self::courseEmail($userId, $course, 'access_approved', 'approved:' . $userId . ':' . (int) $course['id']);
+    }
+
+    /**
+     * A learner's request to join an invitation-only course was declined.
+     * $round separates one application from a later one in the dedupe key.
+     */
+    public static function accessRequestDeclined(int $userId, array $course, string $round): void
+    {
+        self::courseEmail(
+            $userId,
+            $course,
+            'access_declined',
+            'declined:' . $userId . ':' . (int) $course['id'] . ':' . $round
+        );
     }
 
     /**

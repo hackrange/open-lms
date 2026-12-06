@@ -15,12 +15,20 @@ $allowFile = $lesson['lesson_type'] === 'assignment' && !empty($content['allow_f
 $isSurvey  = (string) $lesson['lesson_type'] === 'survey';
 $onePer    = !empty($content['one_per_page']) && count($questions) > 1;
 
-// Answers are keyed by id, so shuffling changes display order only.
+// Answers are keyed by id, so shuffling changes display order only. The order
+// is fixed per learner and attempt, so a reload or a resume shows the same one.
 if (!empty($content['shuffle'])) {
-    shuffle($questions);
+    $shuffleUser    = (int) (currentUser()['id'] ?? 0);
+    $shuffleAttempt = isset($activeSubmissionId)
+        ? (int) (AssessmentService::getSubmission((int) $activeSubmissionId)['attempt_no'] ?? 0)
+        : AssessmentService::attemptsUsed($lessonId, $shuffleUser) + 1;
+    $shuffler = new \Random\Randomizer(new \Random\Engine\Mt19937(
+        crc32('shuffle:' . $lessonId . ':' . $shuffleUser . ':' . $shuffleAttempt)
+    ));
+    $questions = $shuffler->shuffleArray($questions);
     foreach ($questions as &$shuffleQ) {
         if (!empty($shuffleQ['options'])) {
-            shuffle($shuffleQ['options']);
+            $shuffleQ['options'] = $shuffler->shuffleArray($shuffleQ['options']);
         }
     }
     unset($shuffleQ);
@@ -38,8 +46,21 @@ if (isset($activeSubmissionId)) {
             $draftText[$qid] = (string) $a['answer_text'];
         }
     }
+} elseif (!empty($retryAnswers) && is_array($retryAnswers)) {
+    // Answers typed into a submission that was refused.
+    foreach ($retryAnswers as $qid => $val) {
+        if (is_array($val)) {
+            $draftChoice[(int) $qid] = array_map('intval', $val);
+        } elseif (is_scalar($val)) {
+            $draftChoice[(int) $qid] = [(int) $val];
+            $draftText[(int) $qid]   = (string) $val;
+        }
+    }
 }
 ?>
+<?php if ($isSurvey && trim((string) ($content['description'] ?? '')) !== ''): ?>
+    <p><?= nl2br(e(trim((string) $content['description']))) ?></p>
+<?php endif; ?>
 <form id="assessment-form" method="post" action="/lessons/assessment-submit.php?c=<?= e($lessonToken) ?>" enctype="multipart/form-data">
     <?= csrfField() ?>
     <?php if (isset($activeSubmissionId)): ?>
@@ -92,6 +113,7 @@ if (isset($activeSubmissionId)) {
                     <div style="margin-top:8px;">
                         <label>Attach a file (optional)</label>
                         <input class="form-control" type="file" name="file[<?= e((string) $qid) ?>]">
+                        <span class="muted" style="font-size:0.85rem;">One file, up to 25 MB: PDF, Word, Excel, image, text, CSV or ZIP.</span>
                     </div>
                 <?php endif; ?>
             <?php endif; ?>

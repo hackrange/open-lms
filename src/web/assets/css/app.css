@@ -591,6 +591,9 @@ a.nav-unread-notice:hover { color: #fff; text-decoration: none; filter: brightne
 .card h3 { margin: 0 0 8px; font-size: 1.05rem; }
 .card .muted { color: var(--muted); font-size: 0.9rem; }
 
+/* The hidden attribute always hides, whatever display a class sets. */
+[hidden] { display: none !important; }
+
 /* ------------------------------------------------------------------ buttons */
 .btn {
     display: inline-flex;

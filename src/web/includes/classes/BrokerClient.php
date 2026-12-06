@@ -57,7 +57,11 @@ final class BrokerClient
             $body['env'] = array_map('strval', $env);
         }
         $r = self::call($node, 'POST', '/provision', $body);
-        return (is_array($r) && !empty($r['labId'])) ? $r : null;
+        if (is_array($r) && !empty($r['labId'])) {
+            return $r;
+        }
+        self::refused($r);
+        return null;
     }
 
     /** Push the admin internet-access rules to a node's gateway. */
@@ -99,7 +103,11 @@ final class BrokerClient
             $body['private_nets'] = true;
         }
         $r = self::call($node, 'POST', '/provision-group', $body);
-        return (is_array($r) && !empty($r['groupId'])) ? $r : null;
+        if (is_array($r) && !empty($r['groupId'])) {
+            return $r;
+        }
+        self::refused($r);
+        return null;
     }
 
     /** Stop and remove a lab; a "group:" labId tears down the whole group. */
@@ -122,8 +130,128 @@ final class BrokerClient
         return self::call($node, 'POST', '/reap', ['max_age' => max(60, $maxAgeSeconds)]);
     }
 
+    /**
+     * Outcome of the latest call: fault is '' (answered 2xx), unreachable,
+     * pin_mismatch, no_pin, no_answer, unauthorized or refused.
+     *
+     * @var array{fault: string, status: int, error: string, presented: string}
+     */
+    private static array $last = ['fault' => '', 'status' => 0, 'error' => '', 'presented' => ''];
+
+    /** @return array{fault: string, status: int, error: string, presented: string} */
+    public static function lastResult(): array
+    {
+        return self::$last;
+    }
+
+    /** One of the fixed launch failure codes for the latest call. */
+    public static function launchFault(): string
+    {
+        $l = self::$last;
+        if ($l['fault'] === '' || $l['fault'] === 'unauthorized') {
+            return 'failed';
+        }
+        if ($l['fault'] !== 'refused') {
+            return 'unreachable';
+        }
+        if ($l['status'] === 429) {
+            return 'full';
+        }
+        if (stripos($l['error'], 'no such image') !== false) {
+            return 'image_missing';
+        }
+        if (stripos($l['error'], 'sysbox') !== false) {
+            return 'needs_sysbox';
+        }
+        return 'failed';
+    }
+
+    /** Mark a 2xx answer without the expected field as a refusal. */
+    private static function refused(?array $r): void
+    {
+        if (self::$last['fault'] === '') {
+            self::$last['fault'] = 'refused';
+            self::$last['error'] = self::errorText($r ?? []);
+        }
+    }
+
+    /** The broker's own error and detail, one printable line, never a secret. */
+    private static function errorText(array $data): string
+    {
+        $detail = $data['detail'] ?? '';
+        if (is_string($detail) && $detail !== '' && is_array($j = json_decode($detail, true))) {
+            $detail = (string) ($j['message'] ?? '');
+        }
+        $text = trim((string) ($data['error'] ?? '') . (is_string($detail) && $detail !== '' ? ': ' . $detail : ''));
+        $text = (string) preg_replace('/[^\x20-\x7E]+/', ' ', $text);
+        return substr($text, 0, 200);
+    }
+
+    /**
+     * Look at the node's TLS endpoint without trusting it: whether it answers
+     * and the SHA-256 fingerprint of the certificate it presents.
+     *
+     * @return array{connected: bool, presented: string}
+     */
+    private static function probe(string $url, bool $verify = false, int $timeout = 5): array
+    {
+        $out = ['connected' => false, 'presented' => ''];
+        $p = parse_url($url);
+        $host = (string) ($p['host'] ?? '');
+        if (!is_array($p) || $host === '') {
+            return $out;
+        }
+        $https = strtolower((string) ($p['scheme'] ?? '')) === 'https';
+        $port  = (int) ($p['port'] ?? ($https ? 443 : 80));
+        $ctx = stream_context_create(['ssl' => [
+            'verify_peer' => $verify, 'verify_peer_name' => $verify,
+            'capture_peer_cert' => true, 'SNI_enabled' => true,
+        ]]);
+        $sock = @stream_socket_client(($https ? 'ssl://' : 'tcp://') . $host . ':' . $port, $errno, $errstr,
+            $timeout, STREAM_CLIENT_CONNECT, $ctx);
+        if ($sock === false) {
+            return $out;
+        }
+        $out['connected'] = true;
+        $cert = stream_context_get_params($sock)['options']['ssl']['peer_certificate'] ?? null;
+        fclose($sock);
+        if ($cert !== null) {
+            $out['presented'] = strtolower((string) openssl_x509_fingerprint($cert, 'sha256'));
+        }
+        return $out;
+    }
+
+    /**
+     * TLS state of $url against the pin: fault is unreachable, pin_mismatch
+     * (a different certificate), no_pin (no pin and not CA-trusted) or
+     * no_answer (TLS is fine); presented is the certificate the node showed.
+     *
+     * @return array{fault: string, presented: string}
+     */
+    public static function tlsFault(string $url, ?string $fingerprint): array
+    {
+        $probe = self::probe($url);
+        if (!$probe['connected']) {
+            return ['fault' => 'unreachable', 'presented' => ''];
+        }
+        if (stripos($url, 'https://') !== 0) {
+            return ['fault' => 'no_answer', 'presented' => ''];
+        }
+        $pin = NodeTls::normalize($fingerprint);
+        if ($pin === null || $pin === '') {
+            return self::probe($url, true)['connected']
+                ? ['fault' => 'no_answer', 'presented' => '']
+                : ['fault' => 'no_pin', 'presented' => $probe['presented']];
+        }
+        if ($probe['presented'] === '' || !hash_equals($pin, $probe['presented'])) {
+            return ['fault' => 'pin_mismatch', 'presented' => $probe['presented']];
+        }
+        return ['fault' => 'no_answer', 'presented' => ''];
+    }
+
     private static function call(array $node, string $method, string $path, ?array $body): ?array
     {
+        self::$last = ['fault' => '', 'status' => 0, 'error' => '', 'presented' => ''];
         $url    = rtrim((string) ($node['broker_url'] ?? ''), '/') . $path;
         $secret = (string) (Encryption::decrypt((string) ($node['broker_secret_enc'] ?? '')) ?? '');
 
@@ -160,9 +288,24 @@ final class BrokerClient
         $resp = @file_get_contents($url, false,
             NodeTls::context($url, $node['tls_fingerprint'] ?? null, $opts['http']));
         if ($resp === false) {
+            self::$last = self::tlsFault($url, $node['tls_fingerprint'] ?? null) + self::$last;
             return null;
         }
+        $status = 0;
+        foreach (http_get_last_response_headers() ?? [] as $h) {
+            // The last status line wins.
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) {
+                $status = (int) $m[1];
+            }
+        }
         $data = json_decode($resp, true);
+        self::$last['status'] = $status;
+        if ($status === 401 || $status === 403) {
+            self::$last['fault'] = 'unauthorized';
+        } elseif ($status < 200 || $status >= 300) {
+            self::$last['fault'] = 'refused';
+            self::$last['error'] = self::errorText(is_array($data) ? $data : []);
+        }
         return is_array($data) ? $data : null;
     }
 

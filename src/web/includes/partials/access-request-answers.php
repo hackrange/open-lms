@@ -14,7 +14,7 @@ if (!defined('APP_ROOT')) { return; }
 use Lms\AccessRequestService;
 ?>
 <table style="width:100%; border-collapse:collapse; margin:10px 0;">
-    <?php foreach (AccessRequestService::questions() as $q): ?>
+    <?php foreach (AccessRequestService::questionsFor((array) $req['answers']) as $q): ?>
         <?php $answer = AccessRequestService::answerLabel($q, $req['answers']); ?>
         <tr style="border-bottom:1px solid #f2f2f2;">
             <td class="muted" style="padding:6px 14px 6px 0; width:45%; vertical-align:top;"><?= e((string) $q['label']) ?></td>
