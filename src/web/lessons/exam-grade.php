@@ -37,4 +37,6 @@ if ($course === null || !CourseService::canViewContent($uid, $course)) {
 
 ignore_user_abort(true);
 set_time_limit(0);
+// Release the session lock so the learner's other tabs work while the grader runs.
+session_write_close();
 echo json_encode(RhelExamService::grade($uid, (int) $lesson['id']));

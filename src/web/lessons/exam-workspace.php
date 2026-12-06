@@ -30,6 +30,11 @@ if ($course === null || !CourseService::canViewContent($uid, $course)) {
 }
 
 $assignment = RhelExamService::currentAssignment($uid, (int) $lesson['id']);
+if ($assignment !== null && RhelExamService::timeUp($assignment)) {
+    // Past the final-grade grace the attempt closes here; inside it the page still grades.
+    RhelExamService::sweep();
+    $assignment = RhelExamService::currentAssignment($uid, (int) $lesson['id']);
+}
 if ($assignment === null) {
     // No active attempt: back to the briefing.
     redirect(lessonUrl($lesson));
@@ -54,7 +59,8 @@ $cfg = [
     'lessonTok'   => LessonService::publicId($lesson),
     'attemptId'   => (int) $assignment['id'], // for per-attempt checkbox persistence
     'backUrl'     => $lessonBack,
-    'endpoints'   => ['grade' => '/lessons/exam-grade.php', 'end' => '/lessons/exam-end.php'],
+    'endpoints'   => ['grade' => '/lessons/exam-grade.php', 'end' => '/lessons/exam-end.php',
+                      'status' => '/lessons/exam-status.php'],
 ];
 $cfgJson = json_encode($cfg, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
 
@@ -107,13 +113,20 @@ header('Content-Type: text/html; charset=utf-8');
   #overlay .card{background:#1b1b1b;border:1px solid #333;border-radius:10px;padding:1.3rem 1.5rem;max-width:420px;text-align:center}
   #overlay button{margin:.4rem;padding:.5rem 1rem;border-radius:6px;cursor:pointer}
   .muted{color:#8a8a8a;font-size:.82rem}
+  @media (max-width:760px){
+    #exbar{flex-wrap:wrap;gap:.4rem .5rem}
+    #exbar .title{flex:1 1 100%}
+    #exbar .grow{display:none}
+    #exbar button{padding:.3rem .55rem}
+  }
 </style>
 </head>
 <body>
 <div id="ex">
   <div id="exbar">
     <span class="title"><?= e((string) ($def['title'] ?? 'RHEL Exam')) ?></span>
-    <span id="cstat">console: connecting…</span>
+    <span id="cstat" role="status">console: connecting…</span>
+    <button id="cretry" type="button" hidden>Retry console</button>
     <span class="grow"></span>
     <span id="timer" title="Time remaining">--:--</span>
     <button id="cad" title="Send Ctrl-Alt-Del to the VM">Ctrl-Alt-Del</button>

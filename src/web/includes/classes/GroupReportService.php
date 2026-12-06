@@ -15,7 +15,7 @@ namespace Lms;
 final class GroupReportService
 {
     /** Keep in step with GradebookService. */
-    private const GRADED_TYPES = ['quiz', 'exam', 'assignment'];
+    private const GRADED_TYPES = ['quiz', 'exam', 'assignment', 'rhel_exam'];
 
     /**
      * Every member against every published graded assessment, best attempt each.
@@ -80,7 +80,22 @@ final class GroupReportService
                 $item = ['state' => 'not_started', 'score' => null, 'max' => null,
                          'percent' => null, 'passed' => null, 'submitted_at' => null];
 
-                if (isset($best[$key])) {
+                if ((string) $lesson['lesson_type'] === 'rhel_exam') {
+                    // Hands-on exams: best finished attempt, as a percentage out of 100.
+                    $result = RhelExamService::bestResult($uid, $lid);
+                    if ($result !== null) {
+                        $item['state']        = 'graded';
+                        $item['score']        = (float) $result['score_percent'];
+                        $item['max']          = 100.0;
+                        $item['percent']      = (int) $result['score_percent'];
+                        $item['passed']       = (int) $result['passed'] === 1;
+                        $item['submitted_at'] = $result['graded_at'];
+                        $earned   += $item['score'];
+                        $possible += 100.0;
+                    } elseif (RhelExamService::currentAssignment($uid, $lid) !== null) {
+                        $item['state'] = 'attempted';
+                    }
+                } elseif (isset($best[$key])) {
                     $score = (float) $best[$key]['score'];
                     $max   = (float) $best[$key]['max_score'];
                     $item['state']        = 'graded';

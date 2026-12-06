@@ -40,4 +40,6 @@ if ($course === null || !CourseService::canViewContent($uid, $course)) {
     exit;
 }
 
+// Release the session lock: the reset can take a minute.
+session_write_close();
 echo json_encode(RhelExamService::end($uid, (int) $lesson['id']));

@@ -205,7 +205,10 @@ final class WafService
                 'enrollment_closed_message', 'enrollment_open', 'order'],
             '/courses/manage.php' => ['confirm_phrase', 'direction'],
             '/courses/people.php' => ['show'],
-            '/courses/request-access.php' => ['reason', 'accomplish', 'experience', 'commit_hours', 'notes'],
+            // Answers post as answer[<question key>], so one name covers any form.
+            '/courses/request-access.php' => ['c', 'submitted', 'answer'],
+            '/courses/access-form.php' => ['c', 'edit', 'action', 'question_key', 'label', 'help', 'section',
+                'qtype', 'choices', 'required', 'enabled', 'dir', 'template', 'confirm_phrase'],
             '/courses/teams-messages.php' => ['id'],
             '/courses/teams-post.php' => ['course_token', 'message', 'message_id', 'parent_id', 'subject'],
             '/lessons/edit.php' => ['attachment_files', 'captions_file', 'lab_private_nets',
@@ -218,6 +221,8 @@ final class WafService
             '/lessons/gradebook.php' => ['action', 'c', 'feedback', 'points', 'score', 'submission',
                 'submission_id', 'user_id'],
             '/lessons/guac-connections.php' => ['c'],
+            '/lessons/exam-status.php' => ['c', 'console'],
+            '/lessons/vmlab-status.php' => ['c', 'console'],
         ];
     }
 

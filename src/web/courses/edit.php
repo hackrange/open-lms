@@ -257,7 +257,8 @@ require __DIR__ . '/../includes/layout/header.php';
                 Let students request access with an application form
             </label>
             <small class="muted">For an invitation-only course: a student who is not enrolled can submit a short
-                survey, and the reviewers are emailed the answers. Ignored when self-enrollment is on.</small>
+                application, and the reviewers are emailed the answers. Ignored when self-enrollment is on.
+                <a href="/courses/access-form.php?c=<?= e($courseToken) ?>">Edit the application form</a></small>
         </div>
         <div class="form-group">
             <label>

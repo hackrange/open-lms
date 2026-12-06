@@ -6,7 +6,8 @@
  * Author: Tim Rice
  *
  * The request is always recorded against the session user, for the course
- * named by its public id. AccessRequestService validates every answer.
+ * named by its public id. The questions are the course's own form, and
+ * AccessFormService checks every answer against them.
  */
 
 declare(strict_types=1);
@@ -17,12 +18,13 @@ use Lms\Acl;
 use Lms\Security;
 use Lms\CourseService;
 use Lms\AccessRequestService;
+use Lms\AccessFormService;
 
 $user = Acl::requireAuth();
 $uid  = (int) $user['id'];
 
 // Addressed by opaque public id, not the sequential course id.
-$course = CourseService::getByPublicId((string) ($_GET['c'] ?? ''));
+$course = CourseService::getByPublicId(is_string($_GET['c'] ?? null) ? $_GET['c'] : '');
 if ($course === null || !AccessRequestService::openFor($course)) {
     http_response_code(404);
     exit('Course not found.');
@@ -35,6 +37,7 @@ if (CourseService::canViewContent($uid, $course)) {
 
 $existing = AccessRequestService::forUser($uid, (int) $course['id']);
 $window   = AccessRequestService::submissionWindow($existing);
+$questions = AccessFormService::enabledQuestions($course);
 $answers  = is_array($existing['answers'] ?? null) ? $existing['answers'] : [];
 $errors   = [];
 $formError = '';
@@ -44,16 +47,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$window['allowed']) {
         $formError = $window['reason'];
     } else {
-        $checked = AccessRequestService::validate($_POST);
+        $checked = AccessFormService::validateAnswers($questions, $_POST['answer'] ?? null);
         $answers = $checked['answers'];
         $errors  = $checked['errors'];
         if ($errors === []) {
-            if (AccessRequestService::submit($uid, $course, $answers)) {
+            $snapshot = AccessFormService::snapshot($questions);
+            if (AccessRequestService::submit($uid, $course, $answers, $snapshot)) {
                 redirect('/courses/request-access.php?c=' . $courseToken . '&submitted=1');
             }
             $formError = 'Your application could not be recorded. Please try again.';
         } else {
-            $formError = 'Please answer every required question.';
+            $formError = 'Your application was not sent. Check the answers marked below, then submit again.';
         }
     }
     // Re-read the request state after a rejected submission.
@@ -78,6 +82,9 @@ require __DIR__ . '/../includes/layout/header.php';
 <?php endif; ?>
 
 <?php if ($pending): ?>
+    <?php if ($formError !== ''): ?>
+        <div class="alert alert-info"><i class="bi bi-info-circle"></i> <?= e($window['reason']) ?></div>
+    <?php endif; ?>
     <div class="card">
         <h3><i class="bi bi-hourglass-split"></i> We are reviewing your application</h3>
         <p>Thank you for applying to <strong><?= e($course['title']) ?></strong>. Your answers are with the
@@ -102,75 +109,18 @@ require __DIR__ . '/../includes/layout/header.php';
     <div class="card">
         <h3><i class="bi bi-envelope-paper"></i> Request access to <?= e($course['title']) ?></h3>
         <p class="muted">
-            This course is by invitation. Tell us a little about yourself and what you want out of it,
-            and the instructor team will review your application.
+            <?php if ($questions !== []): ?>
+                This course is by invitation. Tell us a little about yourself and what you want out of it,
+                and the instructor team will review your application.
+            <?php else: ?>
+                This course is by invitation. Send your request and the instructor team will review it.
+            <?php endif; ?>
         </p>
 
         <form method="post" action="/courses/request-access.php?c=<?= e($courseToken) ?>">
             <?= csrfField() ?>
 
-            <?php $section = ''; ?>
-            <?php foreach (AccessRequestService::questions() as $q): ?>
-                <?php
-                $key      = (string) $q['key'];
-                $type     = (string) $q['type'];
-                $value    = (string) ($answers[$key] ?? '');
-                $required = ($q['required'] ?? true) === true;
-                $invalid  = isset($errors[$key]);
-                ?>
-
-                <?php if ((string) $q['section'] !== $section): ?>
-                    <?php $section = (string) $q['section']; ?>
-                    <h4 style="margin:22px 0 4px;"><?= e(AccessRequestService::SECTIONS[$section] ?? '') ?></h4>
-                    <?php if ($section === 'domains'): ?>
-                        <p class="muted" style="margin-top:0;">
-                            Rate your own experience in each area from 0 (no exposure) to 10 (expert).
-                            There is no wrong answer: this tells us where to start you.
-                        </p>
-                    <?php endif; ?>
-                <?php endif; ?>
-
-                <div class="form-group">
-                    <label for="q_<?= e($key) ?>">
-                        <?= e((string) $q['label']) ?><?= $required ? '' : ' <span class="muted">(optional)</span>' ?>
-                    </label>
-
-                    <?php if ($type === 'textarea'): ?>
-                        <textarea class="form-control" id="q_<?= e($key) ?>" name="<?= e($key) ?>" rows="4"
-                                  maxlength="<?= e((string) ($q['max'] ?? 2000)) ?>"
-                                  <?= $required ? 'required' : '' ?>><?= e($value) ?></textarea>
-
-                    <?php elseif ($type === 'yesno'): ?>
-                        <div style="display:flex; gap:18px; margin-top:4px;">
-                            <?php foreach (AccessRequestService::optionsFor($q) as $optValue => $optLabel): ?>
-                                <label style="font-weight:normal;">
-                                    <input type="radio" name="<?= e($key) ?>" value="<?= e((string) $optValue) ?>"
-                                           <?= $value === (string) $optValue ? 'checked' : '' ?>
-                                           <?= $required ? 'required' : '' ?>>
-                                    <?= e($optLabel) ?>
-                                </label>
-                            <?php endforeach; ?>
-                        </div>
-
-                    <?php else: ?>
-                        <select class="form-control" id="q_<?= e($key) ?>" name="<?= e($key) ?>"
-                                <?= $required ? 'required' : '' ?>>
-                            <option value="">Choose one</option>
-                            <?php foreach (AccessRequestService::optionsFor($q) as $optValue => $optLabel): ?>
-                                <option value="<?= e((string) $optValue) ?>"
-                                    <?= $value === (string) $optValue ? 'selected' : '' ?>><?= e($optLabel) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    <?php endif; ?>
-
-                    <?php if (!empty($q['help'])): ?>
-                        <small class="muted"><?= e((string) $q['help']) ?></small>
-                    <?php endif; ?>
-                    <?php if ($invalid): ?>
-                        <small style="color:#8b0500;"><?= e($errors[$key]) ?></small>
-                    <?php endif; ?>
-                </div>
-            <?php endforeach; ?>
+            <?php require __DIR__ . '/../includes/partials/access-form-fields.php'; ?>
 
             <button class="btn" type="submit"><i class="bi bi-send"></i> Submit application</button>
         </form>

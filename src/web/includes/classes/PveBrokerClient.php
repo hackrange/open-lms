@@ -26,9 +26,9 @@ final class PveBrokerClient
     }
 
     /** Reset (stop + rollback) a VM after an exam. */
-    public static function reset(?array $node, int $vmid): ?array
+    public static function reset(?array $node, int $vmid, int $timeout = 60): ?array
     {
-        return self::call($node, '/reset', ['vmid' => $vmid]);
+        return self::call($node, '/reset', ['vmid' => $vmid], $timeout);
     }
 
     /** Reboot-then-grade a VM against an exam definition; returns the scorecard. */

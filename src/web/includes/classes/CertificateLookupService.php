@@ -163,7 +163,7 @@ final class CertificateLookupService
     {
         $lessons = Database::run(
             "SELECT * FROM lessons
-             WHERE course_id = ? AND status = 'published' AND lesson_type IN ('quiz', 'exam', 'assignment')
+             WHERE course_id = ? AND status = 'published' AND lesson_type IN ('quiz', 'exam', 'assignment', 'rhel_exam')
              ORDER BY id",
             [$courseId]
         )->fetchAll();
@@ -173,6 +173,25 @@ final class CertificateLookupService
         $sum = 0.0;
         $max = 0.0;
         foreach ($lessons as $lesson) {
+            if ((string) $lesson['lesson_type'] === 'rhel_exam') {
+                // Hands-on exams: best finished attempt, as a percentage out of 100.
+                $result = RhelExamService::bestResult($userId, (int) $lesson['id']);
+                $pct    = $result !== null ? (float) $result['score_percent'] : null;
+                if ($pct !== null) {
+                    $sum += $pct;
+                    $max += 100.0;
+                    $pcts[] = $pct;
+                }
+                $items[] = [
+                    'title'     => (string) $lesson['title'],
+                    'type'      => 'rhel_exam',
+                    'score'     => $pct,
+                    'max_score' => $pct !== null ? 100.0 : null,
+                    'percent'   => $pct !== null ? round($pct, 1) : null,
+                    'passed'    => $result !== null && (int) $result['passed'] === 1,
+                ];
+                continue;
+            }
             $best = Database::run(
                 "SELECT score, max_score FROM assessment_submissions
                  WHERE lesson_id = ? AND user_id = ? AND status = 'graded' AND score IS NOT NULL

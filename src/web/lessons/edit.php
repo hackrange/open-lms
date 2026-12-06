@@ -432,9 +432,9 @@ $mediaOptions = static function (int $selected) use ($allMedia): string {
 };
 
 /** Picker options limited to WebVTT caption tracks. */
-$captionOptions = static function (int $selected): string {
+$captionOptions = static function (int $selected) use ($user): string {
     $html = '<option value="0">None</option>';
-    foreach (MediaService::listCaptions() as $m) {
+    foreach (MediaService::listCaptions((int) $user['id']) as $m) {
         $sel = $selected === (int) $m['id'] ? ' selected' : '';
         $html .= '<option value="' . (int) $m['id'] . '"' . $sel . '>'
                . e($m['original_name'] . ' [#' . $m['id'] . ']')

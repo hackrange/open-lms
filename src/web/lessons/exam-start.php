@@ -39,6 +39,8 @@ if ($course === null || !LessonService::canOpen($uid, $lesson, $course)) {
 
 $content = LessonService::content($lesson);
 $examId  = RhelExamService::examId($content);
+// Release the session lock: starting the VM can take a minute.
+session_write_close();
 // One allocation at a time per person, so parallel requests cannot each claim a VM.
 \Lms\Database::lock('lms-vm-alloc-' . $uid, 60);
 try {

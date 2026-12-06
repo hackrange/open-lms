@@ -23,7 +23,7 @@ if (!Acl::hasPermission($uid, 'course.edit') && !Acl::hasPermission($uid, 'cours
     exit('You do not have permission to view gradebooks.');
 }
 
-$assessmentTypes = ['quiz', 'exam', 'survey', 'assignment'];
+$assessmentTypes = ['quiz', 'exam', 'survey', 'assignment', 'rhel_exam'];
 
 $courses = CourseService::listManageable($uid);
 $byCourse = [];

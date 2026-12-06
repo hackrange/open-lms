@@ -18,7 +18,11 @@ use Lms\LessonService;
 $user = Acl::requireAuth();
 $uid  = (int) $user['id'];
 
-$courses = EnrollmentService::listUserCourses($uid);
+// A course taken back to draft is hidden until it is published again.
+$courses = array_values(array_filter(
+    EnrollmentService::listUserCourses($uid),
+    static fn (array $c): bool => \Lms\CourseService::canViewContent($uid, $c)
+));
 
 // For the badge and the filter buttons.
 $courseProgress = [];

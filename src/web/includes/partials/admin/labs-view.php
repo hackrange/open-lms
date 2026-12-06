@@ -551,7 +551,10 @@ $initialTab  = $pveEditNode !== null ? 'pve'
                             <button class="btn btn-secondary" type="submit">Save</button>
                         </form>
                     </td>
-                    <td style="padding:6px;"><?= $inUse ? '<span style="color:var(--brand,#d71105);">in use</span>' : 'free' ?></td>
+                    <td style="padding:6px;"><?php // Holder closed or gone: the reaper resets it first, or the next sweep frees it. ?>
+                        <?php $holderClosed = $inUse && in_array((string) ($vm['assignment_state'] ?? 'gone'), ['expired', 'ended', 'gone'], true); ?>
+                        <?= !$inUse ? 'free' : '<span style="color:var(--brand,#d71105);">'
+                            . ($holderClosed ? (\Lms\RhelExamService::reaperEnabled() ? 'waiting for reset' : 'being released') : 'in use') . '</span>' ?></td>
                     <td style="padding:6px;">
                         <form method="post" data-confirm="Remove VM <?= (int) $vm['vmid'] ?> from the allocation pool? (The Proxmox VM itself is not touched.)" data-confirm-danger><?= csrfField() ?>
                             <input type="hidden" name="lab_action" value="unregister_pve_vm">
@@ -586,6 +589,26 @@ $initialTab  = $pveEditNode !== null ? 'pve'
         <input class="form-control" type="text" name="vm_console_password" maxlength="64" autocomplete="off"
                value="<?= e(\Lms\RhelExamService::consolePass()) ?>" style="max-width:260px;">
         <button class="btn btn-secondary" type="submit"><i class="bi bi-save"></i> Save</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3><i class="bi bi-recycle"></i> Automatic VM cleanup</h3>
+    <?php $vmReaperOn = \Lms\RhelExamService::reaperEnabled(); ?>
+    <p class="muted">
+        When on, a scheduled job closes exam and practice sessions whose time has run out, then has the broker
+        stop each VM and roll it back to its baseline before the VM returns to the pool. A VM that cannot be
+        reset stays out of the pool and is tried again every 10 minutes. When off, a timed-out VM keeps
+        running until the next learner is given it.
+        Currently <strong><?= $vmReaperOn ? 'on' : 'off' ?></strong>.
+    </p>
+    <form method="post" action="/admin/labs.php">
+        <?= csrfField() ?>
+        <input type="hidden" name="lab_action" value="save_vm_reaper">
+        <input type="hidden" name="enable" value="<?= $vmReaperOn ? '0' : '1' ?>">
+        <button class="btn btn-secondary" type="submit">
+            <i class="bi bi-power"></i> <?= $vmReaperOn ? 'Turn off' : 'Turn on' ?>
+        </button>
     </form>
 </div>
 

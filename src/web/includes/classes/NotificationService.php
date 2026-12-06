@@ -250,12 +250,13 @@ final class NotificationService
 
     /**
      * Notify reviewers of an access request to an invitation-only course,
-     * with the submitted survey.
+     * with the submitted answers.
      *
-     * @param array<string, mixed>  $course
-     * @param array<string, string> $answers survey key => stored answer
+     * @param array<string, mixed> $course
+     * @param array<int, array{section: string, label: string, answer: string}> $rows
+     *        from AccessFormService::displayRows()
      */
-    public static function accessRequestSubmitted(int $userId, array $course, array $answers): void
+    public static function accessRequestSubmitted(int $userId, array $course, array $rows): void
     {
         if (!MailService::isEnabled()) {
             return;
@@ -281,22 +282,21 @@ final class NotificationService
             . $cell('Submitted', date('M j, Y g:i A T'))
             . '</table>';
 
-        // The survey, in definition order, grouped under its section headings.
-        $section = '';
-        foreach (AccessRequestService::questionsFor($answers) as $q) {
-            if ((string) $q['section'] !== $section) {
-                if ($section !== '') {
-                    $body .= '</table>';
-                }
-                $section = (string) $q['section'];
-                $body .= '<h3 style="font-size:15px;margin:20px 0 6px;">'
-                    . e(AccessRequestService::SECTIONS[$section] ?? '') . '</h3>'
+        // The answers in form order, a heading where the section changes.
+        $section = null;
+        $open    = false;
+        foreach ($rows as $row) {
+            if (!$open || $row['section'] !== $section) {
+                $body   .= ($open ? '</table>' : '')
+                    . ($row['section'] !== ''
+                        ? '<h3 style="font-size:15px;margin:20px 0 6px;">' . e($row['section']) . '</h3>' : '')
                     . '<table style="border-collapse:collapse;width:100%;">';
+                $section = $row['section'];
+                $open    = true;
             }
-            $answer = AccessRequestService::answerLabel($q, $answers);
-            $body  .= $cell((string) $q['label'], $answer !== '' ? $answer : 'No answer');
+            $body .= $cell($row['label'], $row['answer'] !== '' ? $row['answer'] : 'No answer');
         }
-        $body .= '</table>';
+        $body .= $open ? '</table>' : '';
 
         $body .= self::button(
             self::link('courses/people.php?c=' . CourseService::publicId($course)),

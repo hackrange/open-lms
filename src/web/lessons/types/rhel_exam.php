@@ -29,6 +29,11 @@ $wsUrl     = '/lessons/exam-workspace.php?c=' . urlencode($lessonTok);
     </div>
   <?php endif; ?>
 
+  <?php if ($canManage): ?>
+    <p><a class="btn btn-secondary" href="/lessons/gradebook.php?c=<?= e($lessonTok) ?>">
+      <i class="bi bi-table"></i> Exam results</a></p>
+  <?php endif; ?>
+
   <?php if ($examId === ''): ?>
     <div class="alert alert-warning">
       <i class="bi bi-exclamation-triangle"></i>
@@ -58,7 +63,7 @@ $wsUrl     = '/lessons/exam-workspace.php?c=' . urlencode($lessonTok);
           <p class="text-muted"><?= e((string) $def['description']) ?></p>
         <?php endif; ?>
         <ul class="list-inline" style="display:flex;gap:1.5rem;flex-wrap:wrap;margin:1rem 0">
-          <li><strong><?= (int) $def['time_limit_minutes'] ?></strong> min</li>
+          <li><strong><?= RhelExamService::limitMinutes($def) ?></strong> min</li>
           <li><strong><?= (int) $def['task_count'] ?></strong> tasks</li>
           <li><strong><?= (int) $def['points_total'] ?></strong> points</li>
           <li><strong><?= (int) $def['pass_percent'] ?>%</strong> to pass</li>

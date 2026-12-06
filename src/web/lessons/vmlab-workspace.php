@@ -40,6 +40,11 @@ if ($assignment === null) {
     redirect('/lessons/vmlab-start.php?id=' . (int) $lesson['id']);
 }
 
+// Time is up: no console, and nothing to wait for.
+if ((string) $assignment['state'] === 'active' && RhelExamService::timeUp($assignment)) {
+    RhelExamService::sweep();
+    redirect(lessonUrl($lesson));
+}
 $console     = RhelExamService::console($uid, (int) $lesson['id']); // null while the VM boots
 $secondsLeft = (int) (RhelExamService::secondsLeft($assignment) ?? 0);
 $lessonBack  = lessonUrl($lesson);
@@ -91,6 +96,12 @@ header('Content-Type: text/html; charset=utf-8');
   #status { font-weight:600; }
   #screen { flex:1; min-height:0; background:#000; }
   #booting { flex:1; display:flex; align-items:center; justify-content:center; color:#9aa; }
+  #booting[hidden], #screen[hidden] { display:none; }
+  @media (max-width:760px) {
+    #bar { flex-wrap:wrap; }
+    #bar .title { max-width:none; flex:1 1 100%; }
+    #bar .grow { display:none; }
+  }
 </style>
 </head>
 <body>
@@ -107,11 +118,8 @@ header('Content-Type: text/html; charset=utf-8');
     <button id="end" class="end" type="button">End lab</button>
     <a href="<?= e($lessonBack) ?>"><button type="button">Back</button></a>
   </div>
-  <?php if ($console === null): ?>
-    <div id="booting">Your VM is starting… this page will refresh in a few seconds.</div>
-    <script nonce="<?= e($nonce) ?>">setTimeout(() => location.reload(), 6000);</script>
-  <?php else: ?>
-  <div id="screen"></div>
+  <div id="booting" role="status"<?= $console === null ? '' : ' hidden' ?>>Your VM is starting. The console opens here when it is ready.</div>
+  <div id="screen"<?= $console === null ? ' hidden' : '' ?>></div>
   <script type="module" nonce="<?= e($nonce) ?>">
     import RFB from '<?= e($cfg['novncBase']) ?>/core/rfb.js';
     import { createClipboard } from '/assets/js/novnc-clipboard.js?v=3';
@@ -120,6 +128,7 @@ header('Content-Type: text/html; charset=utf-8');
     const statusEl = document.getElementById('status');
     const timerEl  = document.getElementById('timer');
     const clip = createClipboard(document.getElementById('bar'));
+    const bootEl = document.getElementById('booting');
     let rfb = null, left = CFG.secondsLeft|0;
 
     function setStatus(t, c) { statusEl.textContent = t; statusEl.style.color = c || '#eee'; }
@@ -129,6 +138,7 @@ header('Content-Type: text/html; charset=utf-8');
            + `&vncticket=${encodeURIComponent(CFG.ws.vncticket)}`;
     }
     function connect() {
+      bootEl.hidden = true; screenEl.hidden = false;
       setStatus('connecting…', '#f0c000');
       if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
       rfb = new RFB(screenEl, wsURL(), { credentials: { password: CFG.ws.vncticket } });
@@ -160,7 +170,41 @@ header('Content-Type: text/html; charset=utf-8');
       } catch (e) {}
     }, 30000);
 
-    document.getElementById('reconnect').addEventListener('click', () => location.reload());
+    // No console yet: ask for one again in place, a bounded number of times. No reload loop.
+    const DELAYS = [4, 6, 10, 15, 20, 30], MAX_TRIES = 15;
+    let tries = 0, retryTimer = null, busy = false;
+    function scheduleConsole() {
+      clearTimeout(retryTimer);
+      if (tries >= MAX_TRIES) {
+        setStatus('console not available, press Reconnect', '#d71105');
+        bootEl.textContent = 'The console could not be opened. Press Reconnect to try again.';
+        return;
+      }
+      const wait = DELAYS[Math.min(tries, DELAYS.length - 1)];
+      setStatus(`console not ready, retrying in ${wait} s`, '#f0c000');
+      retryTimer = setTimeout(() => requestConsole(false), wait * 1000);
+    }
+    async function requestConsole(manual) {
+      if (busy) return;
+      clearTimeout(retryTimer);
+      if (manual) tries = 0;
+      busy = true; tries++;
+      setStatus('console not ready, retrying…', '#f0c000');
+      let j = null;
+      try {
+        const body = new URLSearchParams({ c: CFG.lessonTok, csrf_token: CFG.csrf, console: '1' });
+        j = await (await fetch(CFG.endpoints.status, { method: 'POST', credentials: 'same-origin', body })).json();
+      } catch (e) {}
+      busy = false;
+      if (j && j.ws) { CFG.ws = j.ws; connect(); return; }
+      if (j && j.ok && !j.active) { location.href = CFG.backUrl; return; }
+      scheduleConsole();
+    }
+
+    // A used ticket cannot be reused, so Reconnect reloads once a console was attached.
+    document.getElementById('reconnect').addEventListener('click', () => {
+      if (CFG.ws) location.reload(); else requestConsole(true);
+    });
     document.getElementById('cad').addEventListener('click', () => rfb && rfb.sendCtrlAltDel());
     document.getElementById('fit').addEventListener('click', () => { if (rfb) rfb.scaleViewport = true; });
     document.getElementById('end').addEventListener('click', async () => {
@@ -170,9 +214,8 @@ header('Content-Type: text/html; charset=utf-8');
       location.href = CFG.backUrl;
     });
 
-    connect();
+    if (CFG.ws) connect(); else scheduleConsole();
   </script>
-  <?php endif; ?>
 </div>
 </body>
 </html>

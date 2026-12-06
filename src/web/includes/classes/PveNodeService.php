@@ -49,6 +49,17 @@ final class PveNodeService
         return preg_match(self::SNAPSHOT_RE, $raw) === 1 ? $raw : null;
     }
 
+    /** Why this broker URL cannot be saved, or null when it can. The LMS fetches it, so http and https only. */
+    public static function brokerUrlError(mixed $raw): ?string
+    {
+        $url = is_string($raw) ? rtrim(trim($raw), '/') : '';
+        if (strlen($url) > 255
+            || preg_match('#\Ahttps?://(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?\z#', $url) !== 1) {
+            return 'The broker URL must be an http or https address, for example https://10.0.0.5:9440.';
+        }
+        return null;
+    }
+
     /** Why this pool and snapshot cannot be used, or null when they can. */
     public static function inputError(array $in): ?string
     {
@@ -149,7 +160,9 @@ final class PveNodeService
     public static function poolVms(int $id): array
     {
         return Database::run(
-            'SELECT vmid, label, assignment_id FROM exam_vm_pool WHERE pve_node_id = ? ORDER BY label, vmid',
+            'SELECT p.vmid, p.label, p.assignment_id, a.state AS assignment_state
+               FROM exam_vm_pool p LEFT JOIN exam_vm_assignments a ON a.id = p.assignment_id
+              WHERE p.pve_node_id = ? ORDER BY p.label, p.vmid',
             [$id]
         )->fetchAll();
     }
@@ -239,7 +252,7 @@ final class PveNodeService
     /** Create or update a server from admin form input; blank secret fields keep the stored value. */
     public static function save(array $in): int
     {
-        $inputError = self::inputError($in);
+        $inputError = self::brokerUrlError($in['broker_url'] ?? null) ?? self::inputError($in);
         if ($inputError !== null) {
             throw new \InvalidArgumentException($inputError);
         }

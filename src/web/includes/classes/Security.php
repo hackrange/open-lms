@@ -104,7 +104,8 @@ final class Security
     /** Server-side check of the typed confirmation; holds even if the modal never ran. */
     public static function confirmedByPhrase(): bool
     {
-        return trim((string) ($_POST['confirm_phrase'] ?? '')) === self::CONFIRM_PHRASE;
+        $typed = $_POST['confirm_phrase'] ?? '';
+        return is_string($typed) && trim($typed) === self::CONFIRM_PHRASE;
     }
 
     // ------------------------------------------------------------------ csp

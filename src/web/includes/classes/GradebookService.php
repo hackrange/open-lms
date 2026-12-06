@@ -14,7 +14,7 @@ namespace Lms;
 final class GradebookService
 {
     /** Lesson types that carry a numeric grade. */
-    private const GRADED_TYPES = ['quiz', 'exam', 'assignment'];
+    private const GRADED_TYPES = ['quiz', 'exam', 'assignment', 'rhel_exam'];
 
     /**
      * One entry per course that has at least one graded assessment.
@@ -145,6 +145,28 @@ final class GradebookService
             // Empty when the chapter is open.
             'lock_label'       => DripService::lockedLabel($lock),
         ];
+
+        // Hands-on exams keep their grades with the VM attempts, as a percentage.
+        if ((string) $lesson['lesson_type'] === 'rhel_exam') {
+            $row['attempts']         = RhelExamService::attemptCount($userId, $lessonId);
+            $row['attempts_allowed'] = 0;
+            $result = RhelExamService::bestResult($userId, $lessonId);
+            if ($result !== null) {
+                $card = json_decode((string) ($result['scorecard_json'] ?? ''), true);
+                $row['state']        = 'graded';
+                $row['score']        = (float) $result['score_percent'];
+                $row['max']          = 100.0;
+                $row['percent']      = (int) $result['score_percent'];
+                $row['passed']       = (int) $result['passed'] === 1;
+                $row['pass_mark']    = is_array($card) ? max(0, min(100, (int) ($card['pass_percent'] ?? 0))) : 0;
+                $row['submitted_at'] = (string) $result['graded_at'];
+            } elseif (RhelExamService::currentAssignment($userId, $lessonId) !== null) {
+                $row['state'] = 'attempted';
+            } elseif ($lock !== null && !$lock['unlocked']) {
+                $row['state'] = 'locked';
+            }
+            return $row;
+        }
 
         $best = AssessmentService::bestSubmission($lessonId, $userId);
         if ($best !== null) {

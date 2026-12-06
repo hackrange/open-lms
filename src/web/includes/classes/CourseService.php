@@ -483,6 +483,8 @@ final class CourseService
             ]
         );
 
+        AccessFormService::copyForm($course, $newId);
+
         // Copy each source asset once and reuse the copy.
         $map = [];
         $dup = static function (?int $mid) use (&$map, $userId): ?int {

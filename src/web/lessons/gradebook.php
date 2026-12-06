@@ -42,7 +42,8 @@ $openMessage = 'This attempt is still in progress. It can be graded once the lea
 // The word for this lesson in messages: quiz, exam, survey or assignment.
 $typeWord = in_array($type, ['quiz', 'exam', 'survey', 'assignment'], true) ? $type : 'lesson';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+// Hands-on exam results are read-only here.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $type !== 'rhel_exam') {
     Security::requireCsrf();
     if (($_POST['action'] ?? '') === 'grade') {
         $subId = (int) ($_POST['submission_id'] ?? 0);
@@ -103,7 +104,9 @@ require __DIR__ . '/../includes/layout/header.php';
 <?php if ($notice !== ''): ?><div class="alert alert-success"><?= e($notice) ?></div><?php endif; ?>
 <?php if ($error !== ''): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 
-<?php if ($type === 'survey'): ?>
+<?php if ($type === 'rhel_exam'): ?>
+    <?php require APP_ROOT . '/includes/partials/exam-results.php'; ?>
+<?php elseif ($type === 'survey'): ?>
     <?php $agg = AssessmentService::aggregateResponses($lessonId); ?>
     <div class="card">
         <h3><i class="bi bi-bar-chart"></i> Survey results</h3>

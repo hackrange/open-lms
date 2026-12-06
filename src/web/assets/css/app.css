@@ -620,6 +620,9 @@ a.nav-unread-notice:hover { color: #fff; text-decoration: none; filter: brightne
 /* -------------------------------------------------------------------- forms */
 .form-group { margin-bottom: 16px; }
 .form-group label { display: block; margin-bottom: 6px; font-weight: 600; }
+/* A radio or checkbox group: looks like any other form group. */
+fieldset.form-group { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; }
+fieldset.form-group legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .form-control {
     width: 100%;
     padding: 10px 12px;

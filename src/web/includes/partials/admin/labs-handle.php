@@ -95,6 +95,15 @@ switch ((string) $_POST['lab_action']) {
         $notice = 'VM console login saved.';
         break;
 
+    case 'save_vm_reaper':
+        $reap = ($_POST['enable'] ?? '') === '1';
+        \Lms\Settings::set('exam_vm_reaper', $reap ? '1' : '0');
+        \Lms\AuditLog::record('exam_vm_reaper_update', (int) $actor['id'], 'labs', null, $reap ? 'on' : 'off');
+        $notice = $reap
+            ? 'Automatic VM cleanup is on. VMs whose time has run out are stopped, reset and returned to the pool within a few minutes.'
+            : 'Automatic VM cleanup is off.';
+        break;
+
     case 'save_node':
         if (trim((string) ($_POST['name'] ?? '')) === '') {
             $error = 'A node name is required.';
@@ -266,7 +275,7 @@ switch ((string) $_POST['lab_action']) {
             $error = 'The Proxmox certificate fingerprint must be a SHA-256 fingerprint: 64 hex digits, with or without colons.';
             break;
         }
-        $pveInputError = PveNodeService::inputError($_POST);
+        $pveInputError = PveNodeService::brokerUrlError($_POST['broker_url'] ?? null) ?? PveNodeService::inputError($_POST);
         if ($pveInputError !== null) {
             $error = $pveInputError;
             break;
@@ -288,8 +297,12 @@ switch ((string) $_POST['lab_action']) {
     case 'test_pve_node':
         $pnode  = PveNodeService::getNode((int) ($_POST['pve_node_id'] ?? 0));
         $health = $pnode !== null ? PveBrokerClient::health($pnode) : null;
-        if ($health !== null && !empty($health['ok'])) {
-            $notice = 'Broker reachable. Pool "' . e((string) ($health['pool'] ?? '?')) . '": '
+        // The broker answers a caller without the right token too, but only with "ok".
+        if ($health !== null && !empty($health['ok']) && !array_key_exists('pool', $health)) {
+            $error = 'The broker answered, but it did not accept the broker token. Enter the token from the '
+                   . 'broker\'s settings file (BROKER_TOKEN) again and save, then test once more.';
+        } elseif ($health !== null && !empty($health['ok'])) {
+            $notice = 'Broker reachable and the token was accepted. Pool "' . e((string) $health['pool']) . '": '
                     . count((array) ($health['pool_vmids'] ?? [])) . ' VM(s) gated in.';
         } else {
             $error = 'The Proxmox broker did not respond. Check the broker URL and token.';

@@ -70,9 +70,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // action=complete must never pass one.
     $completeBlocked = !$canManage ? LessonService::completionBlocker($uid, $lesson) : null;
     if (($_POST['action'] ?? '') === 'complete' && !$canManage && $manualLesson && $completeBlocked !== null) {
-        http_response_code(409);
-        header('Content-Type: text/plain; charset=utf-8');
-        exit($completeBlocked);
+        // Still refused; the lesson page says why.
+        flash('error', $completeBlocked);
+        redirect(lessonUrl($lesson));
     }
     if (($_POST['action'] ?? '') === 'complete' && !$canManage && $manualLesson) {
         LessonService::markProgress($uid, $lesson, 'completed');
@@ -125,6 +125,14 @@ if (in_array($type, ['video', 'multimedia'], true)) {
 require __DIR__ . '/../includes/layout/header.php';
 ?>
 
+<?php $lessonFlash = takeFlash(); ?>
+<?php if ($lessonFlash['error'] !== ''): ?>
+    <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle"></i> <?= e($lessonFlash['error']) ?></div>
+<?php endif; ?>
+<?php if ($lessonFlash['notice'] !== ''): ?>
+    <div class="alert alert-info" role="status"><?= e($lessonFlash['notice']) ?></div>
+<?php endif; ?>
+
 <?php if ($previewing): ?>
     <div class="alert alert-info" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <span><i class="bi bi-eye"></i> Previewing as a learner. Progress is not recorded.</span>
@@ -168,6 +176,9 @@ if (!in_array($type, ['quiz', 'exam'], true)) {
 <?php
 // Assessment lessons complete via submission, not a manual button.
 $isAssessment = in_array($type, ['quiz', 'exam', 'survey', 'assignment'], true);
+// A hands-on exam has no manual control until it is passed.
+$passOnly = $type === 'rhel_exam' && !$canManage && LessonService::completionBlocker($uid, $lesson) !== null;
+$isAssessment = $isAssessment || $passOnly;
 ?>
 <div class="lesson-nav" style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:18px; flex-wrap:wrap;">
     <div>

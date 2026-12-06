@@ -757,17 +757,19 @@ final class MediaService
      * @param array<int,string> $kinds
      * @return array<int, array>
      */
-    public static function listByKinds(array $kinds): array
+    public static function listByKinds(array $kinds, int $userId): array
     {
         $kinds = array_values(array_intersect($kinds, array_values(self::KINDS)));
-        if ($kinds === []) {
+        if ($kinds === [] || $userId <= 0) {
             return [];
         }
-        $in = implode(',', array_fill(0, count($kinds), '?'));
-        return Database::run(
-            "SELECT * FROM media_assets WHERE kind IN ({$in}) ORDER BY id DESC",
-            $kinds
-        )->fetchAll();
+        // Same visibility as the media library: own uploads and files in courses the user teaches.
+        $rows = array_filter(
+            self::listFor($userId),
+            static fn (array $m): bool => in_array($m['kind'], $kinds, true)
+        );
+        usort($rows, static fn (array $x, array $y): int => (int) $y['id'] <=> (int) $x['id']);
+        return $rows;
     }
 
     /**
@@ -775,9 +777,9 @@ final class MediaService
      *
      * @return array<int, array>
      */
-    public static function listCaptions(): array
+    public static function listCaptions(int $userId): array
     {
-        return self::listByKinds(['caption']);
+        return self::listByKinds(['caption'], $userId);
     }
 
     /** The media kinds a lesson can carry as a downloadable attachment. */

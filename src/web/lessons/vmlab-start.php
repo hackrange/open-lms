@@ -58,6 +58,8 @@ if (!PveBrokerClient::isConfigured()) {
 
 $ttl   = (int) ($content['lab']['ttl_minutes'] ?? 60);
 $label = trim((string) ($content['lab']['pool'] ?? '')) ?: RhelExamService::DEFAULT_POOL;
+// Release the session lock: starting the VM can take a minute.
+session_write_close();
 // One allocation at a time per person, so parallel requests cannot each claim a VM.
 \Lms\Database::lock('lms-vm-alloc-' . $uid, 60);
 try {

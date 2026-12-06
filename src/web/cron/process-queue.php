@@ -1,9 +1,9 @@
 <?php
 /**
  * Scheduled maintenance worker, run every minute by cron as www-data:
- * delivers queued mail, finalizes expired timed exam attempts, removes expired
- * tokens and abandoned signups, and once a day queues reminders for learners
- * with unfinished courses.
+ * delivers queued mail, finalizes expired timed exam attempts, closes exam and
+ * practice VM attempts whose time ran out, removes expired tokens and abandoned
+ * signups, and once a day queues reminders for learners with unfinished courses.
  *
  * Author: Tim Rice
  */
@@ -57,6 +57,17 @@ try {
     }
 } catch (\Throwable $e) {
     cron_log('exams: finalize skipped: ' . get_class($e));
+}
+
+// 1d. Exam and practice VM attempts whose time ran out: close them. Database
+// only; the VM resets are in exam-vm-reaper.php, which may wait on a broker.
+try {
+    $closed = Lms\RhelExamService::sweep();
+    if ($closed > 0) {
+        cron_log("exam VMs: closed={$closed}");
+    }
+} catch (\Throwable $e) {
+    cron_log('exam VMs: close skipped: ' . get_class($e));
 }
 
 // 2. Expire old tokens (used, or past expiry for more than a day).

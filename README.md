@@ -13,6 +13,11 @@ feel is clean and fully re-brandable.
 
 - Courses organized into chapters and lessons, with student enrollment,
   instructor assignment, drip release, and completion certificates.
+- Access requests for invitation-only courses: each course has its own
+  application form (Course editor > "Edit the application form"). Add, edit,
+  reorder, enable or disable questions, mark each one required or optional, or
+  load a ready-made template. A sent application keeps the questions it
+  answered, so later edits never change it.
 - Lesson types: Video, Text, PDF, Audio, Download, Multimedia, Presentation,
   Quiz, Exam, Survey, Assignment, Guacamole lab, and Meetup (instructor-led
   meeting).

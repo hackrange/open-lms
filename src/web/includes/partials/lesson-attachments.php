@@ -15,7 +15,7 @@ $attachments = \Lms\MediaService::lessonDownloads((int) $lesson['id']);
 // The picker offers only files not attached yet.
 $attachedIds = array_map(static fn (array $a): int => (int) $a['id'], $attachments);
 $library = array_filter(
-    \Lms\MediaService::listByKinds(\Lms\MediaService::ATTACHMENT_KINDS),
+    \Lms\MediaService::listByKinds(\Lms\MediaService::ATTACHMENT_KINDS, (int) ($user['id'] ?? 0)),
     static fn (array $m): bool => !in_array((int) $m['id'], $attachedIds, true)
 );
 

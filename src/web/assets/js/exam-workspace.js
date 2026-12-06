@@ -12,8 +12,14 @@ let rfb = null;
 const clip = createClipboard($('exbar'));
 function setCStat(t, c) { const e = $('cstat'); if (e) { e.textContent = 'console: ' + t; e.style.color = c || '#9a9a9a'; } }
 
+function showRetry(on) { const b = $('cretry'); if (b) b.hidden = !on; }
+
 function connectConsole() {
-  if (!CFG.ws) { setCStat('starting VM…', '#f0c000'); return; }
+  if (!CFG.ws) {
+    if (Number(CFG.secondsLeft || 0) > 0) scheduleConsole();
+    else setCStat('closed, time is up', '#f0c000');
+    return;
+  }
   const url = `wss://${location.host}/pve-vnc/${CFG.ws.ticket}`
             + `?port=${encodeURIComponent(CFG.ws.port)}`
             + `&vncticket=${encodeURIComponent(CFG.ws.vncticket)}`;
@@ -25,29 +31,75 @@ function connectConsole() {
   rfb.focusOnClick = true;
   clip.setRfb(rfb);
   rfb.addEventListener('clipboard', (e) => clip.showFromVm((e.detail && e.detail.text) || ''));
-  rfb.addEventListener('connect', () => setCStat('connected', '#3dd68c'));
-  rfb.addEventListener('disconnect', (e) =>
-    setCStat((e.detail && e.detail.clean) ? 'disconnected' : 'lost — reload to reconnect', '#ff8a8a'));
-  rfb.addEventListener('securityfailure', () => setCStat('auth expired — reload', '#ff8a8a'));
+  rfb.addEventListener('connect', () => { consoleTries = 0; showRetry(false); setCStat('connected', '#3dd68c'); });
+  const mine = rfb;
+  rfb.addEventListener('disconnect', (e) => {
+    // A console that was replaced says nothing.
+    if (rfb !== mine) return;
+    rfb = null;
+    setCStat((e.detail && e.detail.clean) ? 'disconnected' : 'lost, press Retry console', '#ff8a8a');
+    showRetry(true);
+  });
+  rfb.addEventListener('securityfailure', () => { setCStat('session expired, press Retry console', '#ff8a8a'); showRetry(true); });
 }
 
-// If the VM was still booting when the page loaded (no ws config), poll status
-// and reload once it is ready so the console can attach.
-function waitForConsole() {
-  if (CFG.ws) return;
-  let tries = 0;
-  const iv = setInterval(async () => {
-    tries++;
-    try {
-      const s = await (await fetch(statusUrl(), { credentials: 'same-origin' })).json();
-      if (s && s.active) { clearInterval(iv); location.reload(); }
-    } catch (e) {}
-    if (tries > 40) clearInterval(iv);
-  }, 6000);
+// No console yet: ask for one again in place, a bounded number of times. The page is never reloaded.
+const CONSOLE_DELAYS = [4, 6, 10, 15, 20, 30];
+const CONSOLE_MAX_TRIES = 15;
+let consoleTries = 0;
+let consoleTimer = null;
+let consoleBusy = false;
+
+function scheduleConsole() {
+  clearTimeout(consoleTimer);
+  showRetry(true);
+  if (consoleTries >= CONSOLE_MAX_TRIES) {
+    setCStat('not available, press Retry console', '#ff8a8a');
+    return;
+  }
+  const wait = CONSOLE_DELAYS[Math.min(consoleTries, CONSOLE_DELAYS.length - 1)];
+  setCStat(`not ready, retrying in ${wait} s`, '#f0c000');
+  consoleTimer = setTimeout(() => requestConsole(false), wait * 1000);
+}
+
+async function requestConsole(manual) {
+  if (consoleBusy) return;
+  clearTimeout(consoleTimer);
+  if (manual) consoleTries = 0;
+  if (secsLeft <= 0) { showRetry(false); setCStat('closed, time is up', '#f0c000'); return; }
+  consoleBusy = true;
+  consoleTries++;
+  setCStat('not ready, retrying…', '#f0c000');
+  let s = null;
+  try {
+    const res = await fetch(CFG.endpoints.status, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ console: '1' }).toString(),
+    });
+    s = await res.json();
+  } catch (e) {}
+  consoleBusy = false;
+  if (s && s.ws) { CFG.ws = s.ws; showRetry(false); connectConsole(); return; }
+  if (s && s.ok && !s.active) {
+    showRetry(!s.expired);
+    setCStat(s.expired ? 'closed, time is up' : 'closed, no active exam', '#f0c000');
+    return;
+  }
+  scheduleConsole();
+}
+
+// A result stored before this page loaded is drawn again.
+async function showStoredScore() {
+  try {
+    const s = await (await fetch(statusUrl(), { credentials: 'same-origin' })).json();
+    if (s && s.scorecard && $('score').style.display !== 'block') renderScorecard(s.scorecard);
+  } catch (e) {}
 }
 
 // ---- countdown -------------------------------------------------------------
 let secsLeft = Number(CFG.secondsLeft || 0);
+// Counted from the clock, so a tab the browser slowed down still ends on time.
+const endsAt = Date.now() + secsLeft * 1000;
 let autoGraded = false;
 function fmt(s) {
   s = Math.max(0, s | 0);
@@ -58,6 +110,7 @@ function fmt(s) {
 function tickTimer() {
   const el = $('timer');
   if (!el) return;
+  secsLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
   el.textContent = fmt(secsLeft);
   el.classList.toggle('warn', secsLeft <= 600 && secsLeft > 120);
   el.classList.toggle('crit', secsLeft <= 120);
@@ -66,7 +119,6 @@ function tickTimer() {
     el.textContent = 'time up';
     doGrade(true);
   }
-  if (secsLeft > 0) secsLeft--;
 }
 
 // ---- helpers ---------------------------------------------------------------
@@ -136,6 +188,11 @@ async function doGrade(auto) {
       if (await pollForScore(Date.now() + 6 * 60000)) closeOverlay();
       else overlay('<h3>Still grading</h3><p class="muted">Taking longer than expected. Try Grade again shortly.</p>'
                  + '<button id="ovok">OK</button>');
+    } else if (data.expired) {
+      // The server stopped accepting grades for this attempt.
+      overlay('<h3>Time is up</h3><p class="muted" id="ovmsg"></p><button id="ovback">Back to the lesson</button>');
+      $('ovmsg').textContent = data.error || 'The exam time is over.';
+      $('ovback').addEventListener('click', () => { location.href = CFG.backUrl || '/'; });
     } else {
       overlay('<h3>Grading failed</h3><p class="muted">' + (data.error || 'Please try again.') + '</p>'
             + '<button id="ovok">OK</button>');
@@ -194,7 +251,8 @@ initChecks();
 $('grade').addEventListener('click', () => doGrade(false));
 $('end').addEventListener('click', doEnd);
 $('cad').addEventListener('click', () => rfb && rfb.sendCtrlAltDel());
-connectConsole();
-waitForConsole();
+$('cretry').addEventListener('click', () => requestConsole(true));
 tickTimer();
+connectConsole();
+showStoredScore();
 setInterval(tickTimer, 1000);
