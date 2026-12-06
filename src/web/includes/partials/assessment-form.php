@@ -156,6 +156,32 @@ if (isset($activeSubmissionId)) {
 })();
 </script>
 <?php endif; ?>
+<script nonce="<?= e(cspNonce()) ?>">
+(function () {
+    var form = document.getElementById('assessment-form');
+    if (!form) { return; }
+    // Another tab may have replaced the session's token since this page loaded.
+    window.lmsFreshToken = function () {
+        return fetch('/heartbeat.php', { credentials: 'same-origin' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                var field = form.querySelector('input[name="csrf_token"]');
+                if (data && data.token && field) { field.value = data.token; }
+            })
+            .catch(function () { /* submit with the token we have */ });
+    };
+    var fresh = false;
+    form.addEventListener('submit', function (ev) {
+        if (fresh) { return; }
+        ev.preventDefault();
+        var by = ev.submitter;
+        window.lmsFreshToken().then(function () {
+            fresh = true;
+            if (form.requestSubmit) { form.requestSubmit(by && by.form === form ? by : undefined); } else { form.submit(); }
+        });
+    });
+})();
+</script>
 <?php if (isset($deadlineTs) && $deadlineTs !== null): ?>
 <script nonce="<?= e(cspNonce()) ?>">
 (function () {
@@ -165,13 +191,16 @@ if (isset($activeSubmissionId)) {
 
     // Autosave answers to the open attempt; the server grades whatever was saved.
     var saveUrl = '/lessons/assessment-save.php?c=<?= e($lessonToken) ?>';
-    function save(useBeacon) {
+    function save(useBeacon, retried) {
         try {
             var fd = new FormData(form);
             if (useBeacon && navigator.sendBeacon) {
                 navigator.sendBeacon(saveUrl, fd);
             } else {
-                fetch(saveUrl, { method: 'POST', body: fd, credentials: 'same-origin', keepalive: true });
+                fetch(saveUrl, { method: 'POST', body: fd, credentials: 'same-origin', keepalive: true })
+                    .then(function (r) {
+                        if (r.status === 403 && !retried) { return window.lmsFreshToken().then(function () { save(false, true); }); }
+                    }).catch(function () { /* the next save tries again */ });
             }
         } catch (e) { /* best effort */ }
     }
