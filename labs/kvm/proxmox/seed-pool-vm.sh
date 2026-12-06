@@ -18,6 +18,9 @@
 #   GRADER_JUMP (defaults to the Proxmox host), HOOKSCRIPT (isolation
 #   hookscript volume, default local:snippets/lms-vm-isolate.sh; it must be
 #   installed on the Proxmox host first.  HOOKSCRIPT=none seeds without it).
+#   PVE_KNOWN_HOSTS (default /opt/lms-kvm/etc/known_hosts): while this file
+#   exists, the Proxmox host must present a key listed in it.  PVE_SSH_KEY:
+#   identity for the Proxmox host (default: the calling account's own).
 #
 # Author: Tim Rice
 # =============================================================================
@@ -93,13 +96,46 @@ only "$KEY" 'A-Za-z0-9_./-' 255 && [[ "$KEY" =~ ^[A-Za-z0-9_./] ]] \
     || bad "GRADER_KEY must be a plain file path"
 [ -f "$KEY" ] || bad "GRADER_KEY does not name a file"
 
-# accept-new records the Proxmox host key on first use and refuses a changed one.
-PVE=(ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o LogLevel=ERROR
-     -p "$PVE_SSH_PORT" "$PVE_SSH_TARGET")
-# A fresh clone has a new host key each time, so the guest's key is not checked
-# or saved; it is reached only through the Proxmox host.
-SSH=(ssh -i "$KEY" -o "ProxyJump=$JUMP" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-     -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=15 "student@$IP")
+# PVE_KNOWN_HOSTS pins the Proxmox host: while that file exists, only a key
+# listed in it is accepted.  PVE_SSH_KEY is the identity for that host; without
+# it the calling account's own identity is used.
+KNOWN_HOSTS="${PVE_KNOWN_HOSTS:-/opt/lms-kvm/etc/known_hosts}"
+PVE_KEY="${PVE_SSH_KEY:-}"
+only "$KNOWN_HOSTS" 'A-Za-z0-9_./-' 255 && [[ "$KNOWN_HOSTS" =~ ^/ ]] \
+    || bad "PVE_KNOWN_HOSTS must be a plain absolute file path"
+PVE_ID=()
+if [ -n "$PVE_KEY" ]; then
+    only "$PVE_KEY" 'A-Za-z0-9_./-' 255 && [[ "$PVE_KEY" =~ ^/ ]] && [ -f "$PVE_KEY" ] \
+        || bad "PVE_SSH_KEY must be a plain absolute path to a key file"
+    PVE_ID=(-i "$PVE_KEY" -o IdentitiesOnly=yes)
+fi
+# The guest is reached only through the Proxmox host.  A fresh clone has a new
+# host key each time, so the guest's own key is not checked or saved.
+SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+     -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=15)
+if [ -s "$KNOWN_HOSTS" ]; then
+    PVE=(ssh "${PVE_ID[@]}" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS"
+         -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR
+         -p "$PVE_SSH_PORT" "$PVE_SSH_TARGET")
+    # The hop is a command line: its parts were all held to plain characters above.
+    JHOST="$JUMP"; JPORT=22
+    case "$JUMP" in *:*) JHOST="${JUMP%:*}"; JPORT="${JUMP##*:}" ;; esac
+    only "$JPORT" '0-9' 5 || bad "GRADER_JUMP has a port that is not a number"
+    case "$JHOST" in *:*) bad "GRADER_JUMP must look like user@host or user@host:port" ;; esac
+    HOP="ssh -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=$KNOWN_HOSTS' -o GlobalKnownHostsFile=/dev/null"
+    HOP+=" -o BatchMode=yes -o ConnectTimeout=15 -o LogLevel=ERROR"
+    [ -n "$PVE_KEY" ] && HOP+=" -i '$PVE_KEY' -o IdentitiesOnly=yes"
+    HOP+=" -p $JPORT -W %h:%p '$JHOST'"
+    SSH+=(-o "ProxyCommand=$HOP")
+else
+    echo "seed: WARNING: the Proxmox host's SSH key is not pinned ($KNOWN_HOSTS is missing or empty);" \
+         "trusting the key on first use. Record it to pin it (see deploy-pve-broker.sh)." >&2
+    # accept-new records the Proxmox host key on first use and refuses a changed one.
+    PVE=(ssh "${PVE_ID[@]}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o LogLevel=ERROR
+         -p "$PVE_SSH_PORT" "$PVE_SSH_TARGET")
+    SSH+=(-o "ProxyJump=$JUMP")
+fi
+SSH+=("student@$IP")
 
 log() { printf '\n[seed %s] %s\n' "$VMID" "$*"; }
 

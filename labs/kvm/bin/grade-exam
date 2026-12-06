@@ -9,11 +9,17 @@
 #   grade-exam --target IP --key /path/grader_key [--user grader] \
 #              --exam /path/exam.json [--pretty] \
 #              (--hostkey "TYPE BASE64" | --no-hostkey)
+#              [--jump user@host[:port] [--jump-known-hosts FILE [--jump-key FILE]]]
+#
+# --jump-known-hosts pins the jump host: only a key listed in FILE is accepted
+# for that hop.  Without it the jump hop uses the calling account's own SSH
+# settings and known hosts, and a warning is printed.
 #
 # Author: Tim Rice
 set -euo pipefail
 
 TARGET=""; KEY=""; USER="grader"; EXAM=""; PRETTY=0; JUMP=""; REBOOT=0; HOSTKEY=""; NOHOSTKEY=0
+JUMP_KNOWN=""; JUMP_KEY=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --target) TARGET="$2"; shift 2;;
@@ -21,6 +27,8 @@ while [ $# -gt 0 ]; do
         --user) USER="$2"; shift 2;;
         --exam) EXAM="$2"; shift 2;;
         --jump) JUMP="$2"; shift 2;;   # ProxyJump host, e.g. root@pve1:7722
+        --jump-known-hosts) JUMP_KNOWN="$2"; shift 2;;  # the only keys accepted for the jump host
+        --jump-key) JUMP_KEY="$2"; shift 2;;            # identity for the jump host (pinned hop only)
         --hostkey) HOSTKEY="$2"; shift 2;;  # "<type> <base64>": the only host key accepted
         --no-hostkey) NOHOSTKEY=1; shift;;  # connect without checking the VM's host key
         --reboot) REBOOT=1; shift;;    # reboot the VM before grading (real-exam style)
@@ -53,7 +61,31 @@ else
     echo "no host key to check the VM against: pass --hostkey, or --no-hostkey to grade without the check" >&2
     exit 1
 fi
-[ -n "$JUMP" ] && SSH+=(-o "ProxyJump=$JUMP")
+if [ -n "$JUMP" ] && [ -n "$JUMP_KNOWN" ]; then
+    # The hop is written out as a command line, so every part is held to plain
+    # characters, tested on the whole value.
+    plain() { local LC_ALL=C; case "$1" in ''|-*|*[!$2]*) return 1 ;; esac; [ "${#1}" -le 255 ]; }
+    plain "$TARGET" 'A-Za-z0-9.:-' || { echo "--target is not a plain host or address" >&2; exit 1; }
+    plain "$JUMP" 'A-Za-z0-9_.@:-' || { echo "--jump must look like user@host or user@host:port" >&2; exit 1; }
+    plain "$JUMP_KNOWN" 'A-Za-z0-9_./-' && [ -s "$JUMP_KNOWN" ] \
+        || { echo "--jump-known-hosts must name a known hosts file that is not empty" >&2; exit 1; }
+    JHOST="$JUMP"; JPORT=22
+    case "$JUMP" in *:*) JHOST="${JUMP%:*}"; JPORT="${JUMP##*:}" ;; esac
+    case "$JPORT" in ''|*[!0-9]*) echo "--jump has a port that is not a number" >&2; exit 1 ;; esac
+    case "$JHOST" in *:*) echo "--jump must look like user@host or user@host:port" >&2; exit 1 ;; esac
+    HOP="ssh -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=$JUMP_KNOWN' -o GlobalKnownHostsFile=/dev/null"
+    HOP+=" -o BatchMode=yes -o ConnectTimeout=15 -o LogLevel=ERROR"
+    if [ -n "$JUMP_KEY" ]; then
+        plain "$JUMP_KEY" 'A-Za-z0-9_./-' && [ -f "$JUMP_KEY" ] \
+            || { echo "--jump-key must name a key file" >&2; exit 1; }
+        HOP+=" -i '$JUMP_KEY' -o IdentitiesOnly=yes"
+    fi
+    HOP+=" -p $JPORT -W %h:%p '$JHOST'"
+    SSH+=(-o "ProxyCommand=$HOP")
+elif [ -n "$JUMP" ]; then
+    echo "grade-exam: WARNING: the jump host's SSH key is not pinned (no --jump-known-hosts)" >&2
+    SSH+=(-o "ProxyJump=$JUMP")
+fi
 SSH+=("${USER}@${TARGET}")
 
 # Run one check script (from stdin) on the VM as root; return its exit code.

@@ -27,6 +27,9 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Destroy expired lab containers.
 * * * * * www-data /usr/bin/php /var/www/html/cron/lab-reaper.php >> /persistent/logs/cron.log 2>&1
 
+# Reset and free the Proxmox VMs of closed exam and practice attempts.
+* * * * * www-data /usr/bin/flock -n /run/lock/lms-exam-vms.lock /usr/bin/php /var/www/html/cron/exam-vm-reaper.php >> /persistent/logs/cron.log 2>&1
+
 # Push notifications for new mail and discussion messages (Graph).
 */2 * * * * www-data /usr/bin/flock -n /run/lock/lms-push.lock /usr/bin/php /var/www/html/cron/push-poll.php >> /persistent/logs/cron.log 2>&1
 # Office 365 unread counts for the sidebar.

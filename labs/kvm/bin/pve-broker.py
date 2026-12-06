@@ -16,7 +16,8 @@ Environment (the PVE_* values may come from the LMS instead, see LMS_CONFIG_URL)
   PVE_HOST            Proxmox host:port           (e.g. pve.local:8006)
   PVE_NODE            Proxmox node name           (e.g. pve1)
   PVE_TOKEN           API token  USER@REALM!ID=SECRET
-  PVE_VERIFY_SSL      "1" to verify TLS (default), else "0"
+  PVE_VERIFY_SSL      "1" to verify TLS, else "0".  With LMS_CONFIG_URL the
+                      server's "Verify TLS" box in the LMS decides, not this.
   PVE_POOL            pool(s) whose VMs the broker may touch, comma separated (REQUIRED)
   PVE_TEMPLATE_VMID   VMID of the Rocky template to clone (REQUIRED, never modified)
   PVE_ALLOWED_LIST    optional extra VMIDs to allow, comma separated
@@ -29,6 +30,13 @@ Environment (the PVE_* values may come from the LMS instead, see LMS_CONFIG_URL)
                       when empty, only an address recorded on the hypervisor is graded
   PVE_GRADE_HOSTKEY   "require" (default) grades only a VM with a recorded SSH host
                       key, "auto" checks the key when one is recorded, "off" never checks
+  PVE_KNOWN_HOSTS     known hosts file that pins the SSH jump (Proxmox) host for
+                      grading and seeding (default /opt/lms-kvm/etc/known_hosts).
+                      While the file exists only a key listed in it is accepted;
+                      without it the account's own SSH settings apply and a
+                      warning is logged on every use.
+  PVE_SSH_KEY         SSH identity for the jump (Proxmox) host (default: the
+                      account's own identity)
   EXAM_PREFIX         name prefix for cloned exam VMs (default "exam-")
   EXAM_DIR            directory of exam JSON files
   LMS_CONFIG_URL      fetch the Proxmox settings from the LMS (cached on disk)
@@ -78,6 +86,9 @@ GRADE_EXAM = os.environ.get("GRADE_EXAM", "/opt/lms-kvm/bin/grade-exam")
 GRADER_USER = os.environ.get("GRADER_USER", "student")
 # SSH jump host for grading, e.g. root@pve1.example.com:22.
 GRADER_JUMP = os.environ.get("GRADER_JUMP", "")
+# Pinned host key and identity for that host.  Both end up on ssh command lines.
+PVE_KNOWN_HOSTS = os.environ.get("PVE_KNOWN_HOSTS", "/opt/lms-kvm/etc/known_hosts")
+PVE_SSH_KEY = os.environ.get("PVE_SSH_KEY", "")
 # Exam LAN prefix (e.g. "10.0.20."); grading never uses an address outside it.
 # Empty: an address reported by the guest is never used.
 GRADE_SUBNET = os.environ.get("PVE_GRADE_SUBNET", "").strip()
@@ -583,6 +594,33 @@ def grade_target(vmid: int) -> tuple:
     return str(addr), key
 
 
+_PATH_RE = re.compile(r"/[A-Za-z0-9_./-]{1,254}")
+
+
+def pinned_known_hosts(use: str) -> str:
+    """The known hosts file that pins the jump host, or "" (with a warning in the
+    log) when there is none and the account's own SSH settings apply."""
+    path = PVE_KNOWN_HOSTS
+    if _PATH_RE.fullmatch(path):
+        try:
+            if os.path.getsize(path) > 0:
+                return path
+        except OSError:
+            pass
+    sys.stderr.write(f"[pve-broker] WARNING: {use}: the SSH key of the jump host is not pinned "
+                     f"(no known hosts file at PVE_KNOWN_HOSTS); record it to pin it\n")
+    return ""
+
+
+def jump_identity() -> str:
+    """PVE_SSH_KEY when it names a key file; raises when it is set to anything else."""
+    if not PVE_SSH_KEY:
+        return ""
+    if not _PATH_RE.fullmatch(PVE_SSH_KEY) or not os.path.isfile(PVE_SSH_KEY):
+        raise RuntimeError("PVE_SSH_KEY does not name a key file")
+    return PVE_SSH_KEY
+
+
 def grade(vmid: int, exam_id: str) -> dict:
     """Score a running exam VM by running grade-exam against it over SSH."""
     assert_allowed(vmid)
@@ -594,6 +632,11 @@ def grade(vmid: int, exam_id: str) -> dict:
            "--user", GRADER_USER, "--exam", exam_path]
     if GRADER_JUMP:
         cmd += ["--jump", GRADER_JUMP]
+        known = pinned_known_hosts("grading")
+        if known:
+            cmd += ["--jump-known-hosts", known]
+            if jump_identity():
+                cmd += ["--jump-key", jump_identity()]
     if hostkey:
         cmd += ["--hostkey", hostkey]
     else:
@@ -603,7 +646,7 @@ def grade(vmid: int, exam_id: str) -> dict:
         cmd += ["--reboot"]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     if out.returncode != 0:
-        raise RuntimeError(f"grader failed: {out.stderr.strip()[:400]}")
+        raise RuntimeError(f"grader failed: {out.stderr.strip()[-400:]}")
     return json.loads(out.stdout)
 
 
@@ -727,12 +770,26 @@ def _seed_env():
     env["TEMPLATE_VMID"] = str(TEMPLATE_VMID)
     env["GRADER_KEY"] = GRADER_KEY
     env["STORAGE"] = SEED_STORAGE
+    # The seed script pins the host itself while the file exists.
+    env["PVE_KNOWN_HOSTS"] = PVE_KNOWN_HOSTS
+    pinned_known_hosts("seeding")
+    if jump_identity():
+        env["PVE_SSH_KEY"] = jump_identity()
+    else:
+        env.pop("PVE_SSH_KEY", None)
     return env
 
 
 def _run_seed_job(job_id, specs):
     job = _seed_jobs[job_id]
-    env = _seed_env()
+    try:
+        env = _seed_env()
+    except Exception as e:
+        for s in specs:
+            job["vms"][int(s["vmid"])] = "failed"
+            job["log"][int(s["vmid"])] = str(e)[-400:]
+        job["done"] = True
+        return
     for s in specs:
         vmid = int(s["vmid"])
         job["vms"][vmid] = "running"
