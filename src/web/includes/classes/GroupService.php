@@ -33,7 +33,7 @@ final class GroupService
     {
         $url = trim($url);
         if ($url !== '') {
-            if (!preg_match('#^https?://#i', $url) || !filter_var($url, FILTER_VALIDATE_URL)) {
+            if (mb_strlen($url) > 1024 || !preg_match('#^https?://#i', $url) || !filter_var($url, FILTER_VALIDATE_URL)) {
                 return ['status' => 'error', 'message' => 'Enter a valid http(s) meeting link, or leave it blank to remove the meeting.'];
             }
         }
@@ -112,11 +112,30 @@ final class GroupService
         return $g ?: null;
     }
 
+    public const NAME_MAX = 160;
+    public const DESCRIPTION_MAX = 500;
+
+    /** The problem with a group's name or description, or null when both are valid. */
+    private static function fieldsError(string $name, string $description): ?string
+    {
+        if ($name === '') {
+            return 'A group name is required.';
+        }
+        if (mb_strlen($name) > self::NAME_MAX) {
+            return 'The group name is too long (' . self::NAME_MAX . ' characters at most).';
+        }
+        if (mb_strlen(trim($description)) > self::DESCRIPTION_MAX) {
+            return 'The description is too long (' . self::DESCRIPTION_MAX . ' characters at most).';
+        }
+        return null;
+    }
+
     public static function create(int $actorId, string $name, string $description): array
     {
-        $name = trim($name);
-        if ($name === '') {
-            return ['status' => 'error', 'message' => 'A group name is required.'];
+        $name    = trim($name);
+        $problem = self::fieldsError($name, $description);
+        if ($problem !== null) {
+            return ['status' => 'error', 'message' => $problem];
         }
         $exists = Database::run('SELECT 1 FROM student_groups WHERE name = ?', [$name])->fetchColumn();
         if ($exists) {
@@ -133,9 +152,10 @@ final class GroupService
 
     public static function update(int $actorId, int $id, string $name, string $description): array
     {
-        $name = trim($name);
-        if ($name === '') {
-            return ['status' => 'error', 'message' => 'A group name is required.'];
+        $name    = trim($name);
+        $problem = self::fieldsError($name, $description);
+        if ($problem !== null) {
+            return ['status' => 'error', 'message' => $problem];
         }
         $clash = Database::run('SELECT 1 FROM student_groups WHERE name = ? AND id <> ?', [$name, $id])->fetchColumn();
         if ($clash) {

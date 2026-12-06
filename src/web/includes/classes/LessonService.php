@@ -81,11 +81,34 @@ final class LessonService
         )->fetchAll();
     }
 
+    public const TITLE_MAX = 255;
+
+    /** The problem with a lesson title, or null when it is valid. */
+    public static function titleError(string $title): ?string
+    {
+        if (trim($title) === '') {
+            return 'Enter a lesson title.';
+        }
+        if (mb_strlen($title) > self::TITLE_MAX) {
+            return 'The lesson title is too long (' . self::TITLE_MAX . ' characters at most).';
+        }
+        return null;
+    }
+
+    private static function requireTitle(string $title): void
+    {
+        $problem = self::titleError($title);
+        if ($problem !== null) {
+            throw new \InvalidArgumentException($problem);
+        }
+    }
+
     public static function create(int $courseId, int $chapterId, string $title, string $type): int
     {
         if (!isset(self::TYPES[$type])) {
             throw new \InvalidArgumentException('Unknown lesson type.');
         }
+        self::requireTitle($title);
         $pos = (int) Database::run(
             'SELECT COALESCE(MAX(position), 0) + 1 FROM lessons WHERE chapter_id = ?',
             [$chapterId]
@@ -100,6 +123,7 @@ final class LessonService
 
     public static function update(int $id, string $title, array $content, string $status): void
     {
+        self::requireTitle($title);
         Database::run(
             'UPDATE lessons SET title = ?, content = ?, status = ? WHERE id = ?',
             [
@@ -141,7 +165,7 @@ final class LessonService
         if ($lesson === null) {
             return null;
         }
-        return self::insertCopy((int) $lesson['chapter_id'], $lesson, (string) $lesson['title'] . ' (copy)');
+        return self::insertCopy((int) $lesson['chapter_id'], $lesson, CourseService::copyTitle((string) $lesson['title'], self::TITLE_MAX));
     }
 
     /** Copy a lesson into another chapter, keeping its title. */
@@ -156,6 +180,7 @@ final class LessonService
     /** Create a draft lesson with explicit content. */
     public static function createWithContent(int $chapterId, int $courseId, string $title, string $type, array $content): int
     {
+        self::requireTitle($title);
         $pos = (int) Database::run(
             'SELECT COALESCE(MAX(position), 0) + 1 FROM lessons WHERE chapter_id = ?',
             [$chapterId]

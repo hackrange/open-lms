@@ -76,8 +76,8 @@ $lessonId = isset($opts['lesson']) && (int) $opts['lesson'] > 0 ? (int) $opts['l
 
 $r = LessonPdfService::plan($limit, $force, $courseId, $lessonId);
 
-if ($r['adopted'] > 0 || $r['queued'] > 0) {
-    pdf_log(sprintf('queued %d, adopted %d, up to date %d.', $r['queued'], $r['adopted'], $r['skipped']));
+if ($r['queued'] > 0) {
+    pdf_log(sprintf('queued %d, up to date %d.', $r['queued'], $r['skipped']));
 }
 foreach ($r['messages'] as $m) {
     pdf_log($m);

@@ -100,6 +100,12 @@
 
     function mb(bytes) { return Math.round(bytes / 1048576); }
 
+    /* A refused job leaves this page open, so its forms need the token the server just issued. */
+    function absorbToken(t) {
+        if (!t) { return; }
+        document.querySelectorAll('input[name="csrf_token"]').forEach(function (i) { i.value = t; });
+    }
+
     function handleUpload(form, title, tk) {
         var fileIn = form.querySelector('input[type=file]');
         if (!fileIn || !fileIn.files || !fileIn.files.length) { return false; } // let native "required" handle it
@@ -121,6 +127,7 @@
             setPct(50, 'uploading', 'Upload complete');
         });
         xhr.addEventListener('load', function () {
+            absorbToken(xhr.getResponseHeader('X-CSRF-Token'));
             var res = {};
             try { res = JSON.parse(xhr.responseText); } catch (e) { res = {}; }
             if (xhr.status === 200 && res.status === 'queued' && res.token) {
@@ -164,7 +171,10 @@
                 body: fd,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 credentials: 'same-origin'
-            }).then(function (r) { return r.json(); }).then(function (res) {
+            }).then(function (r) {
+                absorbToken(r.headers.get('X-CSRF-Token'));
+                return r.json();
+            }).then(function (res) {
                 if (res.status === 'queued' && res.token) {
                     setPct(0, 'queued', '');
                     startPoll(res.token, null);

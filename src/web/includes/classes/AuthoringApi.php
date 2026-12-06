@@ -348,7 +348,7 @@ final class AuthoringApi
         if (AssessmentService::isChoice($type)) {
             foreach ((array) ($q['options'] ?? []) as $o) {
                 $label = trim((string) (is_array($o) ? ($o['label'] ?? '') : ''));
-                if ($label !== '' && mb_strlen($label) <= 1000) {
+                if ($label !== '' && mb_strlen($label) <= AssessmentService::OPTION_LABEL_MAX) {
                     $options[] = ['label' => $label, 'is_correct' => is_array($o) && !empty($o['correct'])];
                 }
             }

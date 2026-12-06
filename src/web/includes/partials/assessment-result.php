@@ -95,6 +95,10 @@ if ($mode !== 'score'
                 echo '<p class="muted" style="margin-left:24px;">Correct answer: ' . e(implode(', ', $correct)) . '</p>';
             }
         }
+        if (trim((string) ($a['feedback'] ?? '')) !== '') {
+            echo '<p style="margin-left:24px;"><i class="bi bi-chat-left-text"></i> Instructor feedback: '
+               . nl2br(e((string) $a['feedback'])) . '</p>';
+        }
         // Missed question: link to its study lesson, if it still exists.
         if (!$ok && !empty($q['remediation_lesson_id'])) {
             $rl = LessonService::getById((int) $q['remediation_lesson_id']);
@@ -107,5 +111,21 @@ if ($mode !== 'score'
     }
     if ($collapseReview) {
         echo '</details>';
+    }
+} elseif ($mode !== 'score' && $status === 'graded' && $type !== 'survey') {
+    // No answer review here, so the grader's comments stand alone.
+    $num = 0;
+    $prompts = [];
+    foreach (AssessmentService::listQuestions((int) $lesson['id']) as $q) {
+        $prompts[(int) $q['id']] = ++$num;
+    }
+    foreach (AssessmentService::answers((int) $sub['id']) as $a) {
+        if (trim((string) ($a['feedback'] ?? '')) === '') {
+            continue;
+        }
+        $n = $prompts[(int) $a['question_id']] ?? null;
+        echo '<p><i class="bi bi-chat-left-text"></i> <strong>Instructor feedback'
+           . ($n !== null ? ' (Q' . e((string) $n) . ')' : '') . ':</strong> '
+           . nl2br(e((string) $a['feedback'])) . '</p>';
     }
 }

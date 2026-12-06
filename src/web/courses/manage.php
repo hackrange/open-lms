@@ -32,11 +32,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(403);
             exit('You do not have permission to create courses.');
         }
-        $title = trim((string) ($_POST['title'] ?? ''));
-        if ($title === '') {
-            $error = 'Enter a course title.';
-        } else {
-            $id = CourseService::create($uid, $title, trim((string) ($_POST['summary'] ?? '')));
+        $title   = is_string($_POST['title'] ?? null) ? trim($_POST['title']) : '';
+        $summary = is_string($_POST['summary'] ?? null) ? trim($_POST['summary']) : '';
+        $error   = (string) CourseService::fieldsError(['title' => $title, 'summary' => $summary]);
+        if ($error === '') {
+            $id = CourseService::create($uid, $title, $summary);
             redirect('/courses/edit.php?c=' . CourseService::publicId($id));
         }
     }

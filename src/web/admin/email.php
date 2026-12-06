@@ -51,7 +51,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'save_notifications') {
         Settings::set('notifications_enabled', !empty($_POST['notifications_enabled']) ? '1' : '0');
-        Settings::set('app_base_url', rtrim(trim((string) ($_POST['app_base_url'] ?? '')), '/'));
+        // Only an http(s) address may become the base of emailed links.
+        $baseIn = rtrim(trim((string) ($_POST['app_base_url'] ?? '')), '/');
+        if ($baseIn === '' || (preg_match('~^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?$~', $baseIn) && strlen($baseIn) <= 255)) {
+            Settings::set('app_base_url', $baseIn);
+        } else {
+            $error = 'The site address must start with http:// or https:// and contain only a host name and path. It was not changed.';
+        }
         Settings::set('reminders_enabled', !empty($_POST['reminders_enabled']) ? '1' : '0');
         $days = (int) ($_POST['reminder_inactive_days'] ?? 3);
         Settings::set('reminder_inactive_days', (string) max(1, min(365, $days)));

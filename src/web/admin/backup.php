@@ -128,6 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($ajax) {
             header('Content-Type: application/json');
             header('Cache-Control: no-store');
+            Security::sendCsrfHeader();
             echo json_encode($result);
             exit;
         }

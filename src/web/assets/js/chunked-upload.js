@@ -241,6 +241,7 @@
                 if (res.code === 200 && res.body.status === 'ok') { return res.body.id; }
                 if (res.code === 409 && typeof res.body.received === 'number' && res.body.received < file.size) {
                     // Fewer bytes than we thought. Send the rest and try again.
+                    if (++resyncs > MAX_RESYNCS) { return fail(res.body.message || 'The upload kept slipping.'); }
                     sent = res.body.received;
                     return pump(upload, 0).then(function () { return finish(upload); });
                 }

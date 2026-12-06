@@ -70,7 +70,10 @@ final class MailService
         Settings::set('email_method', isset(self::METHODS[$method]) ? $method : 'smtp');
 
         Settings::set('email_from_name', trim((string) ($input['from_name'] ?? '')));
-        Settings::set('email_from_email', strtolower(trim((string) ($input['from_email'] ?? ''))));
+        $fromEmail = strtolower(trim((string) ($input['from_email'] ?? '')));
+        if ($fromEmail === '' || filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
+            Settings::set('email_from_email', $fromEmail);
+        }
 
         // SMTP settings.
         Settings::set('smtp_host', trim((string) ($input['host'] ?? 'localhost')));

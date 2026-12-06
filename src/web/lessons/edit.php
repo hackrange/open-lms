@@ -37,6 +37,7 @@ if ($course === null || !CourseService::canManage($uid, $course)) {
 $lessonToken = LessonService::publicId($lesson);
 $type    = (string) $lesson['lesson_type'];
 $content = LessonService::content($lesson);
+MediaService::syncLessonRefs((int) $lesson['id'], (string) ($lesson['content'] ?? ''));
 $error   = '';
 $success = '';
 
@@ -61,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Non-consuming here too: the editor is a long-lived page with one token.
         Security::requireCsrf(false);
     }
-    $title  = trim((string) ($_POST['title'] ?? $lesson['title']));
+    $title  = is_string($_POST['title'] ?? null) ? trim($_POST['title']) : (string) $lesson['title'];
     $status = (string) ($_POST['status'] ?? 'draft');
     $newContent = $content;
     $mediaIds = [];
@@ -383,6 +384,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $mediaIds = array_values(array_unique(array_merge($mediaIds, $attachmentIds)));
 
+    if ($error === '') {
+        $error = (string) LessonService::titleError($title);
+    }
     if ($error === '') {
         LessonService::update((int) $lesson['id'], $title, $newContent, $status);
         MediaService::setLessonMedia((int) $lesson['id'], $mediaIds);

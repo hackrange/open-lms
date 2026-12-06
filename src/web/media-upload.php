@@ -133,11 +133,11 @@ switch ((string) ($_POST['action'] ?? '')) {
         $row = $session();
         $r   = ChunkedUploadService::finish($row, $kinds(), MediaService::MAX_UPLOAD_BYTES);
         if ($r['status'] !== 'ok') {
-            $reply([
-                'status'   => 'error',
-                'message'  => $r['message'],
-                'received' => (int) ($r['received'] ?? 0),
-            ], 409);
+            // 409 with a byte count means "send the rest"; a refused file is final.
+            if (isset($r['received'])) {
+                $reply(['status' => 'error', 'message' => $r['message'], 'received' => (int) $r['received']], 409);
+            }
+            $reply(['status' => 'error', 'message' => $r['message']], 422);
         }
         $reply(['status' => 'ok', 'id' => (int) $r['id']]);
 

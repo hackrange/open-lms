@@ -97,6 +97,12 @@ $optionsFromPost = static function (string $qtype): array {
     return [];
 };
 
+/** Posted points as a number; anything that is not a number fails validation. */
+$postedPoints = static function (): float {
+    $raw = $_POST['points'] ?? '1';
+    return is_string($raw) && is_numeric(trim($raw)) ? (float) trim($raw) : NAN;
+};
+
 $error = '';
 $notice = '';
 
@@ -106,11 +112,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'add_question') {
         $qtype  = (string) ($_POST['qtype'] ?? '');
-        $prompt = trim((string) ($_POST['prompt'] ?? ''));
-        $points = (float) ($_POST['points'] ?? 1);
+        $prompt = is_string($_POST['prompt'] ?? null) ? trim($_POST['prompt']) : '';
+        $points = $postedPoints();
         // Only surveys use "required"; graded questions store true.
         $required = $type === 'survey' ? !empty($_POST['required']) : true;
-        if (isset(AssessmentService::QTYPES[$qtype]) && $prompt !== '') {
+        if (!isset(AssessmentService::QTYPES[$qtype]) || $prompt === '') {
+            $error = 'Choose a type and enter a prompt.';
+        } elseif (($error = (string) AssessmentService::questionError($prompt, $points)) === '') {
             $qid = AssessmentService::addQuestion($lessonId, $qtype, $prompt, $points, $required, $postedRemediation());
             if ($qtype === 'true_false') {
                 AssessmentService::setOptions($qid, [
@@ -119,23 +127,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
             }
             $notice = 'Question added.';
-        } else {
-            $error = 'Choose a type and enter a prompt.';
         }
     }
 
     if ($action === 'update_question' && $ownsQuestion((int) ($_POST['question_id'] ?? 0))) {
         $qid = (int) $_POST['question_id'];
         $required = $type === 'survey' ? !empty($_POST['required']) : true;
-        AssessmentService::updateQuestion($qid, trim((string) ($_POST['prompt'] ?? '')), (float) ($_POST['points'] ?? 1), $required, $postedRemediation());
-        $q = AssessmentService::getQuestion($qid);
-        if ($q && $q['qtype'] !== 'essay') {
-            AssessmentService::setOptions($qid, $optionsFromPost((string) $q['qtype']));
+        $prompt  = is_string($_POST['prompt'] ?? null) ? trim($_POST['prompt']) : '';
+        $points  = $postedPoints();
+        $q       = AssessmentService::getQuestion($qid);
+        $options = $q && $q['qtype'] !== 'essay' ? $optionsFromPost((string) $q['qtype']) : null;
+        $error   = (string) (AssessmentService::questionError($prompt, $points)
+            ?? ($options !== null ? AssessmentService::optionsError($options) : null));
+        if ($error === '') {
+            AssessmentService::updateQuestion($qid, $prompt, $points, $required, $postedRemediation());
+            if ($options !== null) {
+                AssessmentService::setOptions($qid, $options);
+            }
+            // Keep existing results consistent with the new answer key or points.
+            $regraded = AssessmentService::regradeLesson($lessonId);
+            $notice = 'Question saved.'
+                . ($regraded > 0 ? ' ' . $regraded . ' existing submission' . ($regraded === 1 ? '' : 's') . ' regraded.' : '');
         }
-        // Keep existing results consistent with the new answer key or points.
-        $regraded = AssessmentService::regradeLesson($lessonId);
-        $notice = 'Question saved.'
-            . ($regraded > 0 ? ' ' . $regraded . ' existing submission' . ($regraded === 1 ? '' : 's') . ' regraded.' : '');
     }
 
     if ($action === 'delete_question' && $ownsQuestion((int) ($_POST['question_id'] ?? 0))) {

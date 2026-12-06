@@ -190,8 +190,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'set_active') {
-        UserService::setActive($actorId, (int) ($_POST['user_id'] ?? 0), (int) ($_POST['active'] ?? 0) === 1);
-        $notice = 'Account status updated.';
+        $targetActive = (int) ($_POST['active'] ?? 0) === 1;
+        if ((int) ($_POST['user_id'] ?? 0) === $actorId && !$targetActive) {
+            $error = 'You cannot deactivate your own account.';
+        } else {
+            UserService::setActive($actorId, (int) ($_POST['user_id'] ?? 0), $targetActive);
+            $notice = 'Account status updated.';
+        }
     }
 
     if ($action === 'forget_devices') {

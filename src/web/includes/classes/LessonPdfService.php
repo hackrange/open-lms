@@ -65,11 +65,13 @@ final class LessonPdfService
         $sql = "SELECT l.id, l.title, l.content, l.course_id,
                        c.title AS course_title,
                        ch.title AS chapter_title,
-                       p.content_hash, p.media_asset_id, p.status, p.attempts
+                       p.content_hash, p.media_asset_id, p.status, p.attempts,
+                       g.id AS generated_media_id
                   FROM lessons l
                   JOIN courses c ON c.id = l.course_id
              LEFT JOIN course_chapters ch ON ch.id = l.chapter_id
              LEFT JOIN lesson_pdfs p ON p.lesson_id = l.id
+             LEFT JOIN media_assets g ON g.id = p.media_asset_id AND g.lesson_pdf_for = l.id
                  WHERE l.lesson_type IN ({$types})";
         if ($courseId !== null) {
             $sql .= ' AND l.course_id = ?';
@@ -83,29 +85,16 @@ final class LessonPdfService
         return Database::run($sql, $params)->fetchAll();
     }
 
-    /** Whether this lesson already has a PDF among its attachments. */
-    private static function attachedPdfId(int $lessonId): int
-    {
-        $row = Database::run(
-            "SELECT m.id FROM lesson_assets la
-               JOIN media_assets m ON m.id = la.media_asset_id
-              WHERE la.lesson_id = ? AND m.kind = 'pdf'
-              ORDER BY la.position, m.id LIMIT 1",
-            [$lessonId]
-        )->fetch();
-        return $row ? (int) $row['id'] : 0;
-    }
-
     /**
      * Decide what needs rendering and write it to a queue directory.
      *
      * @param int  $limit  most lessons to queue in this pass
      * @param bool $force  rebuild even when the hash matches
-     * @return array{queue:?string, queued:int, adopted:int, skipped:int, messages:array<int,string>}
+     * @return array{queue:?string, queued:int, skipped:int, messages:array<int,string>}
      */
     public static function plan(int $limit = 10, bool $force = false, ?int $courseId = null, ?int $lessonId = null): array
     {
-        $result = ['queue' => null, 'queued' => 0, 'adopted' => 0, 'skipped' => 0, 'messages' => []];
+        $result = ['queue' => null, 'queued' => 0, 'skipped' => 0, 'messages' => []];
         if (!self::enabled()) {
             $result['messages'][] = 'PDF building is switched off or the renderer is missing.';
             return $result;
@@ -134,16 +123,6 @@ final class LessonPdfService
                 && (int) $row['attempts'] >= self::MAX_ATTEMPTS) {
                 $result['skipped']++;
                 continue;
-            }
-
-            // Already has a PDF but no build record: adopt it, do not re-render.
-            if (!$force && !$tracked) {
-                $existing = self::attachedPdfId($id);
-                if ($existing > 0) {
-                    self::record($id, $existing, $signature, 'ok', null, 0);
-                    $result['adopted']++;
-                    continue;
-                }
             }
 
             // Nothing to print; record it so it is not reconsidered every pass.
@@ -186,7 +165,7 @@ final class LessonPdfService
                 'out'       => $lessonDir . '/lesson.pdf',
                 'hash'      => $signature,
                 'name'      => self::fileName((string) $row['title']),
-                'media_id'  => $row['media_asset_id'] !== null ? (int) $row['media_asset_id'] : 0,
+                'media_id'  => (int) ($row['generated_media_id'] ?? 0),
             ];
             $result['queued']++;
         }
@@ -249,7 +228,7 @@ final class LessonPdfService
                 continue;
             }
 
-            $mediaId = self::ingest($pdfPath, (string) ($entry['name'] ?? 'Lesson.pdf'), (int) ($entry['media_id'] ?? 0));
+            $mediaId = self::ingest($pdfPath, (string) ($entry['name'] ?? 'Lesson.pdf'), (int) ($entry['media_id'] ?? 0), $id);
             if ($mediaId === 0) {
                 $result['failed']++;
                 self::recordFailure($id, $hash, 'Could not store the rendered PDF.');
@@ -274,8 +253,11 @@ final class LessonPdfService
         return mb_substr(preg_replace('/\s+/', ' ', $title) ?? $title, 0, 200) . '.pdf';
     }
 
-    /** Store the PDF. An existing asset is refreshed in place, keeping its id. */
-    private static function ingest(string $src, string $name, int $existingId): int
+    /**
+     * Store the PDF. Only an asset this service generated for the same lesson
+     * is refreshed in place; an author's attachment is never touched.
+     */
+    private static function ingest(string $src, string $name, int $existingId, int $lessonId): int
     {
         $dir = rtrim((string) Config::get('app.media_path', '/persistent/images'), '/');
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
@@ -285,7 +267,10 @@ final class LessonPdfService
         $sha  = (string) hash_file('sha256', $src);
 
         $existing = $existingId > 0
-            ? Database::run("SELECT id, stored_name FROM media_assets WHERE id = ? AND kind = 'pdf'", [$existingId])->fetch()
+            ? Database::run(
+                "SELECT id, stored_name FROM media_assets WHERE id = ? AND kind = 'pdf' AND lesson_pdf_for = ?",
+                [$existingId, $lessonId]
+            )->fetch()
             : false;
 
         if ($existing) {
@@ -308,9 +293,10 @@ final class LessonPdfService
         }
         @chmod($dest, 0640);
         Database::run(
-            "INSERT INTO media_assets (stored_name, original_name, mime_type, kind, size_bytes, sha256, uploaded_by)
-             VALUES (?, ?, 'application/pdf', 'pdf', ?, ?, NULL)",
-            [$stored, $name, $size, $sha]
+            "INSERT INTO media_assets
+                 (stored_name, original_name, mime_type, kind, size_bytes, sha256, uploaded_by, lesson_pdf_for)
+             VALUES (?, ?, 'application/pdf', 'pdf', ?, ?, NULL, ?)",
+            [$stored, $name, $size, $sha, $lessonId]
         );
         return (int) Database::pdo()->lastInsertId();
     }

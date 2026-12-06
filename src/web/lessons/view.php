@@ -105,6 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $content  = LessonService::content($lesson);
+\Lms\MediaService::syncLessonRefs($lessonId, (string) ($lesson['content'] ?? ''));
 $type     = (string) $lesson['lesson_type'];
 // Filled by the renderer with the glossary entries it linked.
 $glossaryUsed = [];

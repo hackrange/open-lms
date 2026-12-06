@@ -544,14 +544,19 @@ final class MediaService
             }
         }
 
-        // Media attached to lessons. A learner needs a published lesson they
-        // can open (chapter released); draft or locked lessons are for managers.
+        // Media attached to lessons, or referenced by a lesson's content. A
+        // learner needs a published lesson they can open (chapter released);
+        // draft or locked lessons are for managers.
         $links = Database::run(
-            'SELECT l.id, l.course_id, l.chapter_id, l.status FROM lesson_assets la
+            'SELECT l.id, l.course_id, l.chapter_id, l.status, 0 AS by_reference FROM lesson_assets la
              JOIN lessons l ON l.id = la.lesson_id
              WHERE la.media_asset_id = ?
-             ORDER BY l.course_id',
-            [$mediaId]
+             UNION ALL
+             SELECT l.id, l.course_id, l.chapter_id, l.status, 1 AS by_reference FROM lesson_media_refs r
+             JOIN lessons l ON l.id = r.lesson_id
+             WHERE r.media_asset_id = ?
+             ORDER BY by_reference, course_id',
+            [$mediaId, $mediaId]
         )->fetchAll();
         $courses = [];
         foreach ($links as $link) {
@@ -567,13 +572,16 @@ final class MediaService
             if ($acc === null) {
                 continue;
             }
-            if ($acc['manage']) {
-                return true;
+            $allowed = $acc['manage'] || ($acc['view'] && $link['status'] === 'published'
+                && DripService::lessonUnlocked($userId, $link));
+            if (!$allowed) {
+                continue;
             }
-            if ($acc['view'] && $link['status'] === 'published'
-                && DripService::lessonUnlocked($userId, $link)) {
-                return true;
+            // The index can be stale: the lesson must still reference the file.
+            if ((int) $link['by_reference'] === 1 && !self::lessonReferences((int) $link['id'], $media)) {
+                continue;
             }
+            return true;
         }
 
         // Assessment answers: only the submitter or a course manager.
@@ -594,6 +602,62 @@ final class MediaService
         }
 
         return false;
+    }
+
+    /** How a lesson's content points at a media file: the /media.php address with its public id. */
+    private const REFERENCE_PATTERN = '~media\.php\?c=([0-9a-f]{32})(?![0-9a-f])~';
+
+    /** Most media references indexed for one lesson. */
+    private const MAX_LESSON_REFS = 500;
+
+    /** Whether the lesson's stored content references this asset right now. */
+    private static function lessonReferences(int $lessonId, array $media): bool
+    {
+        $token = (string) ($media['public_id'] ?? '');
+        if (!preg_match('/^[0-9a-f]{32}$/', $token)) {
+            return false;
+        }
+        return (bool) Database::run(
+            'SELECT 1 FROM lessons WHERE id = ? AND content LIKE ?',
+            [$lessonId, '%media.php?c=' . $token . '%']
+        )->fetchColumn();
+    }
+
+    /**
+     * Refresh the index of media a lesson's content references. Call it where
+     * a lesson is opened; $content is the lesson's stored content column.
+     */
+    public static function syncLessonRefs(int $lessonId, string $content): void
+    {
+        if ($lessonId <= 0) {
+            return;
+        }
+        $want = [];
+        if (preg_match_all(self::REFERENCE_PATTERN, $content, $m)) {
+            $tokens = array_slice(array_values(array_unique($m[1])), 0, self::MAX_LESSON_REFS);
+            $in     = implode(',', array_fill(0, count($tokens), '?'));
+            $want   = array_map('intval', Database::run(
+                "SELECT id FROM media_assets WHERE public_id IN ({$in})",
+                $tokens
+            )->fetchAll(\PDO::FETCH_COLUMN));
+        }
+        $have = array_map('intval', Database::run(
+            'SELECT media_asset_id FROM lesson_media_refs WHERE lesson_id = ?',
+            [$lessonId]
+        )->fetchAll(\PDO::FETCH_COLUMN));
+
+        foreach (array_diff($have, $want) as $mediaId) {
+            Database::run(
+                'DELETE FROM lesson_media_refs WHERE lesson_id = ? AND media_asset_id = ?',
+                [$lessonId, $mediaId]
+            );
+        }
+        foreach (array_diff($want, $have) as $mediaId) {
+            Database::run(
+                'INSERT IGNORE INTO lesson_media_refs (lesson_id, media_asset_id) VALUES (?, ?)',
+                [$lessonId, $mediaId]
+            );
+        }
     }
 
     /** Stream an asset with byte-range support. The caller must check access first. */

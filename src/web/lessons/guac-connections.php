@@ -20,7 +20,7 @@ $uid  = (int) $user['id'];
 
 header('Content-Type: application/json; charset=utf-8');
 
-$lesson = LessonService::getById((int) ($_GET['id'] ?? 0));
+$lesson = LessonService::getByPublicId((string) ($_GET['c'] ?? ''));
 if ($lesson === null || (string) $lesson['lesson_type'] !== 'guacamole') {
     http_response_code(404);
     echo json_encode(['ok' => false, 'reason' => 'not_found', 'connections' => []]);

@@ -165,11 +165,55 @@ final class AssessmentService
         return array_map(static fn ($k) => $all[$k], $pick);
     }
 
+    /** TEXT columns hold 65,535 bytes. */
+    public const PROMPT_MAX_BYTES = 65535;
+    /** points is DECIMAL(6,2). */
+    public const POINTS_MAX = 9999.99;
+    public const OPTION_LABEL_MAX = 500;
+
+    /** The problem with a question's prompt or points, or null when both are valid. */
+    public static function questionError(string $prompt, float $points): ?string
+    {
+        if (trim($prompt) === '') {
+            return 'Enter a prompt for the question.';
+        }
+        if (strlen($prompt) > self::PROMPT_MAX_BYTES) {
+            return 'The prompt is too long (' . number_format(self::PROMPT_MAX_BYTES) . ' bytes at most).';
+        }
+        if (!is_finite($points) || $points < 0 || $points > self::POINTS_MAX) {
+            return 'Points must be a number from 0 to ' . self::POINTS_MAX . '.';
+        }
+        return null;
+    }
+
+    /** The problem with a question's options, or null when they are valid. */
+    public static function optionsError(array $options): ?string
+    {
+        foreach ($options as $opt) {
+            $label = $opt['label'] ?? '';
+            if (!is_string($label)) {
+                return 'Each answer option must be text.';
+            }
+            if (mb_strlen(trim($label)) > self::OPTION_LABEL_MAX) {
+                return 'An answer option is too long (' . self::OPTION_LABEL_MAX . ' characters at most).';
+            }
+        }
+        return null;
+    }
+
+    private static function requireValid(?string $problem): void
+    {
+        if ($problem !== null) {
+            throw new \InvalidArgumentException($problem);
+        }
+    }
+
     public static function addQuestion(int $lessonId, string $qtype, string $prompt, float $points, bool $required = true, ?int $remediationLessonId = null): int
     {
         if (!isset(self::QTYPES[$qtype])) {
             throw new \InvalidArgumentException('Unknown question type.');
         }
+        self::requireValid(self::questionError($prompt, $points));
         $pos = (int) Database::run(
             'SELECT COALESCE(MAX(position),0)+1 FROM assessment_questions WHERE lesson_id = ?',
             [$lessonId]
@@ -183,6 +227,7 @@ final class AssessmentService
 
     public static function updateQuestion(int $id, string $prompt, float $points, bool $required = true, ?int $remediationLessonId = null): void
     {
+        self::requireValid(self::questionError($prompt, $points));
         Database::run(
             'UPDATE assessment_questions SET prompt = ?, points = ?, required = ?, remediation_lesson_id = ? WHERE id = ?',
             [$prompt, $points, $required ? 1 : 0, $remediationLessonId ?: null, $id]
@@ -242,6 +287,7 @@ final class AssessmentService
      */
     public static function setOptions(int $questionId, array $options): void
     {
+        self::requireValid(self::optionsError($options));
         // Drop blank labels first so positions are contiguous.
         $clean = [];
         foreach ($options as $opt) {
@@ -449,6 +495,12 @@ final class AssessmentService
     }
 
     // --------------------------------------------------------- submission
+    /** Cut text to what a TEXT column holds, on a character boundary. */
+    private static function fitText(string $text): string
+    {
+        return mb_strcut($text, 0, 65535, 'UTF-8');
+    }
+
     /**
      * Record a submission and auto-grade what can be graded.
      *
@@ -528,7 +580,7 @@ final class AssessmentService
                     $autoScore += (float) $awarded;
                 }
             } elseif ($qtype === 'short_text') {
-                $answerText = trim((string) ($answers[$qid] ?? ''));
+                $answerText = self::fitText(trim((string) ($answers[$qid] ?? '')));
                 $answered   = $answerText !== '';
                 if (!$ungraded) {
                     $norm = strtolower($answerText);
@@ -541,7 +593,7 @@ final class AssessmentService
                     $autoScore += (float) $awarded;
                 }
             } else { // essay
-                $answerText = trim((string) ($answers[$qid] ?? ''));
+                $answerText = self::fitText(trim((string) ($answers[$qid] ?? '')));
                 $answered   = $answerText !== '' || $mediaId !== null;
                 if (!$ungraded) {
                     $needsManual = true; // awaits manual grading
@@ -636,7 +688,7 @@ final class AssessmentService
                     [$submissionId, $qid, implode(',', $chosen)]
                 );
             } else {
-                $text = trim((string) ($answers[$qid] ?? ''));
+                $text = self::fitText(trim((string) ($answers[$qid] ?? '')));
                 if ($text === '') {
                     continue;
                 }
@@ -830,6 +882,9 @@ final class AssessmentService
     // ------------------------------------------------------ manual grading
     public static function gradeAnswer(int $submissionId, int $answerId, float $points, string $feedback): void
     {
+        if (!is_finite($points)) {
+            $points = 0.0;
+        }
         // Scoped to the submission the grader was authorized for, and clamped
         // to what the question is worth.
         Database::run(
@@ -837,7 +892,7 @@ final class AssessmentService
                JOIN assessment_questions q ON q.id = a.question_id
                 SET a.points_awarded = LEAST(GREATEST(?, 0), q.points), a.feedback = ?
               WHERE a.id = ? AND a.submission_id = ?',
-            [$points, $feedback, $answerId, $submissionId]
+            [$points, self::fitText($feedback), $answerId, $submissionId]
         );
     }
 
@@ -890,6 +945,8 @@ final class AssessmentService
             return 0.0;
         }
         $max = ($sub['max_score'] ?? null) !== null ? (float) $sub['max_score'] : null;
+        // score is DECIMAL(7,2).
+        $score = is_finite($score) ? min($score, 99999.99) : 0.0;
         $score = max(0.0, $max !== null && $max > 0 ? min($score, $max) : $score);
 
         Database::run(

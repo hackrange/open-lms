@@ -134,6 +134,8 @@ final class EmailTemplateService
             $value = trim((string) ($fields[$key] ?? ''));
             $clean[$key] = $value === '' ? $defaults[$key] : mb_substr($value, 0, $max);
         }
+        // body is a TEXT column: 65,535 bytes.
+        $clean['body'] = mb_strcut($clean['body'], 0, 65535);
 
         Database::run(
             'INSERT INTO course_email_templates

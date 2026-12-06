@@ -249,8 +249,53 @@ final class CourseService
         return Acl::isAdmin($userId) || Acl::hasPermission($userId, 'course.publish');
     }
 
+    public const TITLE_MAX = 255;
+    public const SUMMARY_MAX = 500;
+    /** TEXT columns hold 65,535 bytes. */
+    public const TEXT_MAX_BYTES = 65535;
+
+    /** The first problem with the course fields given, or null when they are valid. */
+    public static function fieldsError(array $fields): ?string
+    {
+        foreach (['title', 'summary', 'description', 'enrollment_closed_message'] as $key) {
+            if (isset($fields[$key]) && !is_string($fields[$key])) {
+                return 'The course details must be text.';
+            }
+        }
+        if (array_key_exists('title', $fields)) {
+            $title = (string) $fields['title'];
+            if (trim($title) === '') {
+                return 'Enter a course title.';
+            }
+            if (mb_strlen($title) > self::TITLE_MAX) {
+                return 'The course title is too long (' . self::TITLE_MAX . ' characters at most).';
+            }
+        }
+        if (mb_strlen((string) ($fields['summary'] ?? '')) > self::SUMMARY_MAX) {
+            return 'The summary is too long (' . self::SUMMARY_MAX . ' characters at most).';
+        }
+        if (strlen((string) ($fields['description'] ?? '')) > self::TEXT_MAX_BYTES) {
+            return 'The description is too long (' . number_format(self::TEXT_MAX_BYTES) . ' bytes at most).';
+        }
+        if (strlen(trim((string) ($fields['enrollment_closed_message'] ?? ''))) > self::TEXT_MAX_BYTES) {
+            return 'The enrollment closed message is too long (' . number_format(self::TEXT_MAX_BYTES) . ' bytes at most).';
+        }
+        return null;
+    }
+
+    /** A copy's title: the suffix is kept and the original shortened to fit. */
+    public static function copyTitle(string $title, int $max = self::TITLE_MAX): string
+    {
+        $suffix = ' (copy)';
+        return mb_substr($title, 0, $max - mb_strlen($suffix)) . $suffix;
+    }
+
     public static function create(int $userId, string $title, string $summary): int
     {
+        $problem = self::fieldsError(['title' => $title, 'summary' => $summary]);
+        if ($problem !== null) {
+            throw new \InvalidArgumentException($problem);
+        }
         $slug = self::uniqueSlug($title);
         Database::run(
             'INSERT INTO courses (title, slug, summary, status, created_by) VALUES (?, ?, ?, "draft", ?)',
@@ -268,6 +313,11 @@ final class CourseService
 
     public static function update(int $userId, int $courseId, array $fields): void
     {
+        $problem = self::fieldsError($fields + ['title' => '']);
+        if ($problem !== null) {
+            throw new \InvalidArgumentException($problem);
+        }
+
         // Read before writing, to detect enrollment reopening below.
         $before  = self::getById($courseId) ?? [];
         $wasOpen = self::enrollmentOpen($before);
@@ -379,8 +429,12 @@ final class CourseService
         if (Database::run('SELECT 1 FROM courses WHERE cover_media_id = ? LIMIT 1', [$mediaId])->fetchColumn()) {
             return true;
         }
+        if (Database::run('SELECT 1 FROM lesson_assets WHERE media_asset_id = ? LIMIT 1', [$mediaId])->fetchColumn()) {
+            return true;
+        }
+        // Media embedded in another lesson's text.
         return (bool) Database::run(
-            'SELECT 1 FROM lesson_assets WHERE media_asset_id = ? LIMIT 1',
+            'SELECT 1 FROM lesson_media_refs WHERE media_asset_id = ? LIMIT 1',
             [$mediaId]
         )->fetchColumn();
     }
@@ -409,7 +463,7 @@ final class CourseService
             throw new \RuntimeException('Course not found.');
         }
 
-        $newId = self::create($userId, (string) $course['title'] . ' (copy)', (string) ($course['summary'] ?? ''));
+        $newId = self::create($userId, self::copyTitle((string) $course['title']), (string) ($course['summary'] ?? ''));
         Database::run(
             'UPDATE courses SET description = ?, visibility = ?, issues_certificate = ?,
                     certificate_hours = ?, allow_self_enroll = ?,
@@ -457,16 +511,22 @@ final class CourseService
                 if (isset($content['media_id'])) {
                     $content['media_id'] = $dup((int) $content['media_id']) ?? 0;
                 }
+                if (!empty($content['captions_media_id'])) {
+                    $content['captions_media_id'] = $dup((int) $content['captions_media_id']) ?? 0;
+                }
                 if (isset($content['media_ids']) && is_array($content['media_ids'])) {
                     $content['media_ids'] = array_values(array_filter(
                         array_map(static fn ($m) => $dup((int) $m), $content['media_ids'])
                     ));
                 }
                 $newLessonId = LessonService::createWithContent(
-                    $newChId, $newId, (string) $lesson['title'], (string) $lesson['lesson_type'], $content
+                    $newChId, $newId, trim((string) $lesson['title']) === '' ? 'Untitled lesson' : (string) $lesson['title'], (string) $lesson['lesson_type'], $content
                 );
                 $assets = Database::run(
-                    'SELECT media_asset_id FROM lesson_assets WHERE lesson_id = ? ORDER BY position',
+                    'SELECT la.media_asset_id FROM lesson_assets la
+                       JOIN media_assets m ON m.id = la.media_asset_id
+                      WHERE la.lesson_id = ? AND m.lesson_pdf_for IS NULL
+                      ORDER BY la.position',
                     [(int) $lesson['id']]
                 )->fetchAll(\PDO::FETCH_COLUMN);
                 $newAssets = [];
@@ -481,6 +541,12 @@ final class CourseService
                 }
             }
         }
+
+        Database::run(
+            'INSERT INTO course_glossary (course_id, term, aliases, definition, created_by)
+             SELECT ?, term, aliases, definition, ? FROM course_glossary WHERE course_id = ?',
+            [$newId, $userId, $courseId]
+        );
 
         AuditLog::record('course_duplicate', $userId, 'course', $newId, 'from ' . $courseId);
         return $newId;
@@ -497,6 +563,8 @@ final class CourseService
         if ($base === '') {
             $base = 'course';
         }
+        // Leaves room in the 255-character column for the numeric suffix.
+        $base = substr($base, 0, 240);
         $slug = $base;
         $n = 1;
         while (Database::run('SELECT 1 FROM courses WHERE slug = ?', [$slug])->fetchColumn()) {

@@ -69,10 +69,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Security::requireCsrf();
 
     if ($action === 'update_course') {
-        CourseService::update($uid, $courseId, [
-            'title'             => trim((string) ($_POST['title'] ?? $course['title'])),
-            'summary'           => trim((string) ($_POST['summary'] ?? '')),
-            'description'       => (string) ($_POST['description'] ?? ''),
+        $str = static fn (string $key, string $default = ''): string
+            => is_string($_POST[$key] ?? null) ? $_POST[$key] : $default;
+        $fields = [
+            'title'             => trim($str('title', (string) $course['title'])),
+            'summary'           => trim($str('summary')),
+            'description'       => $str('description'),
             'status'             => (string) ($_POST['status'] ?? 'draft'),
             'visibility'         => (string) ($_POST['visibility'] ?? 'restricted'),
             'issues_certificate' => $_POST['issues_certificate'] ?? null,
@@ -81,34 +83,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'allow_self_enroll'  => $_POST['allow_self_enroll'] ?? null,
             'allow_access_request' => $_POST['allow_access_request'] ?? null,
             'enrollment_open'    => $_POST['enrollment_open'] ?? null,
-            'enrollment_closed_message' => $_POST['enrollment_closed_message'] ?? null,
-        ]);
-        redirect('/courses/edit.php?c=' . $courseToken);
+            'enrollment_closed_message' => $str('enrollment_closed_message'),
+        ];
+        $error = (string) CourseService::fieldsError($fields);
+        if ($error === '') {
+            CourseService::update($uid, $courseId, $fields);
+            redirect('/courses/edit.php?c=' . $courseToken);
+        }
     }
 
     if ($action === 'upload_cover' && !empty($_FILES['cover']['name'])) {
-        $result = MediaService::upload($uid, $_FILES['cover']);
+        $result = MediaService::upload($uid, $_FILES['cover'], null, ['image']);
         if ($result['status'] === 'ok') {
             CourseService::setCover($courseId, $result['id']);
             redirect('/courses/edit.php?c=' . $courseToken);
         }
-        $error = $result['message'];
+        $error = 'The cover was not changed. Upload a PNG, JPEG, GIF or WebP image. ' . $result['message'];
     }
 
     if ($action === 'add_chapter') {
-        $title = trim((string) ($_POST['chapter_title'] ?? ''));
-        if ($title !== '') {
+        $title = is_string($_POST['chapter_title'] ?? null) ? trim($_POST['chapter_title']) : '';
+        $error = (string) ChapterService::titleError($title);
+        if ($error === '') {
             ChapterService::create($courseId, $title);
+            redirect('/courses/edit.php?c=' . $courseToken);
         }
-        redirect('/courses/edit.php?c=' . $courseToken);
     }
 
     if ($action === 'rename_chapter' && $ownsChapter((int) ($_POST['chapter_id'] ?? 0))) {
-        $title = trim((string) ($_POST['chapter_title'] ?? ''));
-        if ($title !== '') {
+        $title = is_string($_POST['chapter_title'] ?? null) ? trim($_POST['chapter_title']) : '';
+        $error = (string) ChapterService::titleError($title);
+        if ($error === '') {
             ChapterService::rename((int) $_POST['chapter_id'], $title);
+            redirect('/courses/edit.php?c=' . $courseToken);
         }
-        redirect('/courses/edit.php?c=' . $courseToken);
     }
 
     if ($action === 'delete_chapter' && $ownsChapter((int) ($_POST['chapter_id'] ?? 0))) {
@@ -122,18 +130,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'set_chapter_drip' && $ownsChapter((int) ($_POST['chapter_id'] ?? 0))) {
-        ChapterService::setDrip((int) $_POST['chapter_id'], (int) ($_POST['drip_days'] ?? 0));
-        redirect('/courses/edit.php?c=' . $courseToken);
+        $days  = is_string($_POST['drip_days'] ?? null) && trim($_POST['drip_days']) !== '' ? trim($_POST['drip_days']) : '0';
+        $error = (string) ChapterService::dripError($days);
+        if ($error === '') {
+            ChapterService::setDrip((int) $_POST['chapter_id'], (int) $days);
+            redirect('/courses/edit.php?c=' . $courseToken);
+        }
     }
 
     if ($action === 'add_lesson' && $ownsChapter((int) ($_POST['chapter_id'] ?? 0))) {
-        $title = trim((string) ($_POST['lesson_title'] ?? ''));
+        $title = is_string($_POST['lesson_title'] ?? null) ? trim($_POST['lesson_title']) : '';
         $type  = (string) ($_POST['lesson_type'] ?? '');
-        if ($title !== '' && isset(LessonService::TYPES[$type])) {
+        if ($title === '' || !isset(LessonService::TYPES[$type])) {
+            $error = 'Enter a lesson title and choose a type.';
+        } else {
+            $error = (string) LessonService::titleError($title);
+        }
+        if ($error === '') {
             $lessonId = LessonService::create($courseId, (int) $_POST['chapter_id'], $title, $type);
             redirect('/lessons/edit.php?c=' . LessonService::publicId($lessonId));
         }
-        $error = 'Enter a lesson title and choose a type.';
     }
 
     if ($action === 'delete_lesson' && $ownsLesson((int) ($_POST['lesson_id'] ?? 0))) {

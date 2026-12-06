@@ -37,7 +37,8 @@ if ($course === null || !CourseService::canViewContent($uid, $course) || CourseS
     $noContent();
 }
 
-Security::requireCsrf();
+// Autosave repeats on one page load, so the token is checked but kept.
+Security::requireCsrf(false);
 
 // The draft must target the learner's own open attempt on this lesson.
 $submissionId = (int) ($_POST['submission_id'] ?? 0);

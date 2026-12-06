@@ -54,14 +54,16 @@ that runs two complementary models:
 - **Positive security model (allowlist)** — allow only the application's known
   paths, HTTP methods, and parameter names and deny everything else. The
   allowlist is *learned* from real usage, staged in a detection-only mode until
-  no legitimate request is flagged, then enforced. A validated allowlist ships as
-  a default so a fresh install starts with the full known-good surface.
+  no legitimate request is flagged, then enforced. A default allowlist of the
+  product's own pages and form fields ships with a fresh install. The model is
+  off until you turn it on: run it in detection-only mode on your own site
+  first, and enforce it once the detections list stays quiet.
 
 Lockdown also manages IP allow/block rules, Cloudflare Turnstile CAPTCHA, login
 and email-enumeration throttling, password policy and self-service reset, and a
-searchable detection/audit log. Rules are generated to the persistent volume and
-applied by a privileged watcher that validates the config before reloading, so a
-bad rule can never take the site down.
+detection log beside the searchable, exportable audit log. Rules are generated
+to the persistent volume and applied by a privileged watcher that validates the
+config before reloading, so a bad rule can never take the site down.
 
 ## Install (one line)
 
@@ -98,7 +100,7 @@ prints a new one).
 | Option | What it does |
 |---|---|
 | `--tls` | Get a free Let's Encrypt certificate and serve HTTPS. Needs `--domain` and `--email`. Installs nginx. |
-| `--domain <name>` | The public host name, for example `lms.example.com`. |
+| `--domain <name>` | The public host name, for example `lms.example.com`. Also sets the site address used in emailed links and on the single sign-on, SCIM and API setup pages. Without it that address stays a placeholder: re-run the installer with `--domain` before you set up single sign-on, SCIM or API clients. |
 | `--email <address>` | Where Let's Encrypt sends expiry notices. |
 | `--staging` | Use Let's Encrypt's staging CA: a test certificate browsers do not trust, with no rate limits. Good for a dry run. |
 | `--nginx` / `--no-nginx` | Put an nginx reverse proxy in front, or not (default: not, unless `--tls`). |
