@@ -260,6 +260,31 @@ function applyRuleProxy(string $id, string $proxyUrl, string $aptPin, string $di
     dockerExec($id, ['sh', '-c', $script, 'sh', $proxyUrl, $aptPin, $direct]);
 }
 
+/**
+ * Rewrite the gateway's lab map: one "address port" line per lab on the proxy
+ * network.  The gateway refuses a lab on any port but its own.
+ */
+function syncGatewayMap(): void
+{
+    global $APT_NET;
+    $map = '';
+    foreach (runningLabs() as $c) {
+        $port = (int) ($c['Labels']['lab.proxy_port'] ?? 0);
+        $addr = (string) ($c['NetworkSettings']['Networks'][$APT_NET]['IPAddress'] ?? '');
+        if ($port >= 1 && $port <= 65535 && filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            $map .= $addr . ' ' . $port . "\n";
+        }
+    }
+    $cid = findContainer('aptproxy');
+    if ($cid === '') {
+        return;
+    }
+    // Write then rename, so the gateway never reads half a file.
+    dockerExecCode($cid, ['sh', '-c',
+        'printf %s "$1" > /etc/squid/lab.d/.labs.map.tmp && chmod 644 /etc/squid/lab.d/.labs.map.tmp'
+        . ' && mv -f /etc/squid/lab.d/.labs.map.tmp /etc/squid/lab.d/labs.map', 'sh', $map]);
+}
+
 /** Stop both containers of a lab pair and delete their private network.  Best-effort. */
 function destroyPair(string $pairId): void
 {
@@ -427,6 +452,9 @@ if ($path === '/provision' && $method === 'POST') {
     if ($pairId !== '') {
         $labels['lab.pair'] = $pairId;  // ties the primary to its companion + net
     }
+    if ($proxyPort > 0) {
+        $labels['lab.proxy_port'] = (string) $proxyPort;  // the one gateway port it may use
+    }
     $create = [
         'Image'  => $image,
         'Env'    => $env,
@@ -452,6 +480,7 @@ if ($path === '/provision' && $method === 'POST') {
         docker('POST', '/networks/' . $EGRESS_NET . '/connect', ['Container' => $id]);
     } elseif ($netMode === 'rule' || $netMode === 'filtered') {
         docker('POST', '/networks/' . $APT_NET . '/connect', ['Container' => $id]);
+        syncGatewayMap();
         if ($netMode === 'filtered') {
             docker('POST', '/networks/' . $FW_NET . '/connect', ['Container' => $id]);
         }
@@ -563,6 +592,7 @@ if ($path === '/provision-group' && $method === 'POST') {
     // Only the control node joins the approved private networks.
     $groupPrivate = !empty($input['private_nets']) && in_array($netMode, ['none', 'rule'], true);
     $proxyUrl = '';
+    $proxyPort = 0;
     if ($netMode === 'rule') {
         $proxyPort = (int) ($input['proxy_port'] ?? 3128);
         if ($proxyPort < 1 || $proxyPort > 65535) {
@@ -596,7 +626,11 @@ if ($path === '/provision-group' && $method === 'POST') {
         $groupEnv[] = 'NO_PROXY=localhost,127.0.0.1';
     }
 
-    $mk = function (string $name, string $alias, string $image) use ($net, $MEM_BYTES, $NANO_CPUS, $netMode, $groupEnv, $EGRESS_NET, $APT_NET, $SYSBOX_RUNTIME, $groupPrivate): string {
+    $groupLabels = ['lab.managed' => '1', 'lab.group' => $net, 'lab.created' => (string) time()];
+    if ($proxyPort > 0) {
+        $groupLabels['lab.proxy_port'] = (string) $proxyPort;
+    }
+    $mk = function (string $name, string $alias, string $image) use ($net, $MEM_BYTES, $NANO_CPUS, $netMode, $groupEnv, $groupLabels, $EGRESS_NET, $APT_NET, $SYSBOX_RUNTIME, $groupPrivate): string {
         $hostConfig = [
             'Memory'      => $MEM_BYTES,
             'NanoCpus'    => $NANO_CPUS,
@@ -619,7 +653,7 @@ if ($path === '/provision-group' && $method === 'POST') {
             'Image'    => $image,
             'Hostname' => $alias,
             'Env'      => $groupEnv,
-            'Labels'   => ['lab.managed' => '1', 'lab.group' => $net, 'lab.created' => (string) time()],
+            'Labels'   => $groupLabels,
             'HostConfig' => $hostConfig,
             'NetworkingConfig' => ['EndpointsConfig' => [$net => ['Aliases' => [$alias]]]],
         ];
@@ -697,6 +731,7 @@ if ($path === '/provision-group' && $method === 'POST') {
     }
 
     if ($netMode === 'rule') {
+        syncGatewayMap();
         foreach (array_merge([$controlId], $nodeIds) as $cid) {
             applyRuleProxy($cid, $proxyUrl, '');
         }

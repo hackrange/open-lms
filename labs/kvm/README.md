@@ -126,7 +126,7 @@ setgid dir, cron, SUID search, timezone, tar backup, password aging).
 Grade a VM by hand:
 
 ```
-grade-exam --target <VM_IP> --key <grader_key> --exam exams/example-exam.json --pretty
+grade-exam --target <VM_IP> --key <grader_key> --exam exams/example-exam.json --no-hostkey --pretty
 ```
 
 ## Proxmox setup (recommended backend) — runbook

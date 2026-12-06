@@ -25,6 +25,28 @@ WITH_GUI="${WITH_GUI:-1}"                    # 1 = install GNOME (graphical exam
 WITH_TOOLS="${WITH_TOOLS:-1}"                # 1 = preinstall common exam packages
 WORKDIR="${WORKDIR:-/var/lib/vz/template/qcow}"
 
+# Every setting ends up in a qm command line or a file path: each is tested on
+# the whole value, characters first.
+bad() { echo "template: $1" >&2; exit 1; }
+# only VALUE CHARS MAX: not empty, at most MAX long, no character outside CHARS.
+only() {
+    local LC_ALL=C
+    [ "${#1}" -le "$3" ] || return 1
+    case "$1" in ''|*[!$2]*) return 1 ;; esac
+}
+only "$TEMPLATE_VMID" '0-9' 9 && [[ "$TEMPLATE_VMID" =~ ^[1-9][0-9]{2,8}$ ]] \
+    || bad "TEMPLATE_VMID must be a number from 100 up"
+only "$TEMPLATE_NAME" 'A-Za-z0-9.-' 63 && [[ "$TEMPLATE_NAME" =~ ^[A-Za-z0-9] ]] \
+    || bad "TEMPLATE_NAME must be letters, digits, dots and dashes"
+only "$RHEL_VER" '0-9.' 5 && [[ "$RHEL_VER" =~ ^[0-9] ]] || bad "RHEL_VER must be a version number such as 10"
+only "$STORAGE" 'A-Za-z0-9_.-' 61 && [[ "$STORAGE" =~ ^[A-Za-z0-9] ]] || bad "STORAGE is not a valid storage name"
+only "$BRIDGE" 'A-Za-z0-9_.-' 15 && [[ "$BRIDGE" =~ ^[A-Za-z] ]] || bad "BRIDGE is not a valid bridge name"
+only "$MEM" '0-9' 7 || bad "MEM must be a number of megabytes"
+only "$CORES" '0-9' 3 || bad "CORES must be a number"
+[ -z "$ROOT_GROW" ] || { only "$ROOT_GROW" '0-9+KMGT' 12 && [[ "$ROOT_GROW" =~ ^\+?[0-9]+[KMGT]?$ ]]; } \
+    || bad "ROOT_GROW must look like +8G"
+only "$WORKDIR" 'A-Za-z0-9_./-' 200 && [[ "$WORKDIR" =~ ^/ ]] || bad "WORKDIR must be a plain absolute path"
+
 case "$DISTRO" in
   rocky) IMG_URL="https://download.rockylinux.org/pub/rocky/${RHEL_VER}/images/x86_64/Rocky-${RHEL_VER}-GenericCloud-Base.latest.x86_64.qcow2" ;;
   alma)  IMG_URL="https://repo.almalinux.org/almalinux/${RHEL_VER}/cloud/x86_64/images/AlmaLinux-${RHEL_VER}-GenericCloud-latest.x86_64.qcow2" ;;

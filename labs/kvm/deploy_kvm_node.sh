@@ -146,7 +146,7 @@ echo
 echo "  Self-test (provision an exam VM, grade a blank attempt, tear down):"
 echo "    $BASE/bin/provision-vm --name selftest --exam example-exam | tee /tmp/vm.json | jq ."
 echo "    IP=\$(jq -r .ip /tmp/vm.json)"
-echo "    $BASE/bin/grade-exam --target \$IP --key $BASE/etc/grader_key --exam $BASE/exams/example-exam.json --pretty"
+echo "    $BASE/bin/grade-exam --target \$IP --key $BASE/etc/grader_key --exam $BASE/exams/example-exam.json --no-hostkey --pretty"
 echo "    $BASE/bin/teardown-vm selftest"
 echo
 echo "  NOTE: this is the STANDALONE libvirt backend (one KVM host, CLI-driven)."

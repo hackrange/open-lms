@@ -25,7 +25,10 @@ Environment (the PVE_* values may come from the LMS instead, see LMS_CONFIG_URL)
   PVE_STORAGE         storage for clones + data disks       (e.g. local-lvm)
   PVE_BRIDGE          network bridge                        (e.g. vmbr0)
   PVE_CONSOLE_USER/PASS  Proxmox login used for the VGA console
-  PVE_GRADE_SUBNET    exam network the grader connects on
+  PVE_GRADE_SUBNET    exam network prefix the grader connects on (e.g. "10.0.20.");
+                      when empty, only an address recorded on the hypervisor is graded
+  PVE_GRADE_HOSTKEY   "require" (default) grades only a VM with a recorded SSH host
+                      key, "auto" checks the key when one is recorded, "off" never checks
   EXAM_PREFIX         name prefix for cloned exam VMs (default "exam-")
   EXAM_DIR            directory of exam JSON files
   LMS_CONFIG_URL      fetch the Proxmox settings from the LMS (cached on disk)
@@ -76,12 +79,15 @@ GRADER_USER = os.environ.get("GRADER_USER", "student")
 # SSH jump host for grading, e.g. root@pve1.example.com:22.
 GRADER_JUMP = os.environ.get("GRADER_JUMP", "")
 # Exam LAN prefix (e.g. "10.0.20."); grading never uses an address outside it.
-GRADE_SUBNET = os.environ.get("PVE_GRADE_SUBNET", "")
-# SSH host key check when grading: "auto" checks when a key is recorded for the
-# VM, "require" refuses to grade without one, "off" never checks.
-GRADE_HOSTKEY = os.environ.get("PVE_GRADE_HOSTKEY", "auto").strip().lower()
+# Empty: an address reported by the guest is never used.
+GRADE_SUBNET = os.environ.get("PVE_GRADE_SUBNET", "").strip()
+if GRADE_SUBNET and not GRADE_SUBNET.endswith("."):
+    GRADE_SUBNET += "."   # "10.20.20" must not also match 10.20.200.x
+# SSH host key check when grading: "require" refuses to grade without a recorded
+# key, "auto" checks when one is recorded, "off" never checks.
+GRADE_HOSTKEY = os.environ.get("PVE_GRADE_HOSTKEY", "require").strip().lower()
 if GRADE_HOSTKEY not in ("auto", "require", "off"):
-    GRADE_HOSTKEY = "auto"
+    GRADE_HOSTKEY = "require"
 # Console login: vncwebsocket rejects API tokens, so use a low-privilege
 # PVE-realm user.  Its ticket cookie must never reach the browser.
 CONSOLE_USER = os.environ.get("PVE_CONSOLE_USER", "lms@pve")
@@ -167,10 +173,30 @@ def fetch_lms_config():
         return None
 
 
+# Pool and snapshot names reach the seed script's commands on the Proxmox host.
+_POOL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,60}")
+_SNAPSHOT_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{1,39}")
+
+
+def valid_pools(raw) -> bool:
+    """True for one pool name or several separated by commas."""
+    names = [p.strip(" ") for p in str(raw).split(",")]
+    return len(str(raw)) <= 250 and all(_POOL_RE.fullmatch(n) for n in names)
+
+
+def valid_snapshot(raw) -> bool:
+    return bool(_SNAPSHOT_RE.fullmatch(str(raw)))
+
+
 def apply_lms_config(d):
     """Override the Proxmox globals from an LMS config dict (only non-empty keys)."""
     global PVE_HOST, PVE_NODE, PVE_TOKEN, PVE_VERIFY_SSL, TEMPLATE_VMID, PVE_POOL, SNAPSHOT
     global CONSOLE_USER, CONSOLE_PASS
+    # A pool or snapshot that is not a plain name is dropped; the value in use stays.
+    for key, ok in (("pool", valid_pools), ("snapshot", valid_snapshot)):
+        if d.get(key) and not ok(d[key]):
+            sys.stderr.write(f"[pve-broker] WARNING: ignoring the {key} sent by the LMS: not a valid Proxmox name\n")
+            d = {k: v for k, v in d.items() if k != key}
     if d.get("pve_host"):      PVE_HOST = str(d["pve_host"])
     if d.get("pve_node"):      PVE_NODE = str(d["pve_node"])
     if d.get("pve_token"):     PVE_TOKEN = str(d["pve_token"])
@@ -226,6 +252,10 @@ def _startup_checks():
         problems.append("PVE_POOL is REQUIRED (the Proxmox resource pool whose "
                         "member VMs the broker is allowed to touch) -- set it in "
                         "the env or in the LMS pve_nodes row")
+    elif not valid_pools(PVE_POOL):
+        problems.append("PVE_POOL is not a Proxmox pool name (or several, comma separated)")
+    if not valid_snapshot(SNAPSHOT):
+        problems.append("PVE_SNAPSHOT is not a Proxmox snapshot name")
     if not TEMPLATE_VMID:
         problems.append("PVE_TEMPLATE_VMID is not set (env or LMS pve_nodes row)")
     if problems:
@@ -376,6 +406,13 @@ def vm_exists(vmid: int) -> bool:
         raise
 
 
+def visible_vmids() -> frozenset:
+    """Every VMID (VM or container) the API token can see.  Raises when Proxmox
+    does not answer."""
+    data = pve("GET", "/cluster/resources?type=vm") or []
+    return frozenset(int(r["vmid"]) for r in data if "vmid" in r)
+
+
 def allocate_vmid() -> int:
     """Return the first free VMID in PVE_ALLOWED_MIN..MAX (never /cluster/nextid)."""
     for vmid in range(ALLOWED_MIN, ALLOWED_MAX + 1):
@@ -491,7 +528,7 @@ def vm_ip(vmid: int) -> str:
     return first
 
 
-_HOSTKEY_RE = re.compile(r"^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]{40,800}={0,2}$")
+_HOSTKEY_RE = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]{40,800}={0,2}")
 
 
 def vm_recorded(vmid: int) -> tuple:
@@ -513,7 +550,7 @@ def vm_recorded(vmid: int) -> tuple:
         line = line.strip()
         if line.startswith("lms-hostkey:"):
             cand = line[len("lms-hostkey:"):].strip()
-            if _HOSTKEY_RE.match(cand):
+            if _HOSTKEY_RE.fullmatch(cand):
                 key = cand
     return ip, key
 
@@ -523,6 +560,10 @@ def grade_target(vmid: int) -> tuple:
     used only when no static one is recorded, and never outside the exam network."""
     ip, key = vm_recorded(vmid)
     if not ip:
+        # Only the guest can say; that is trusted no further than the exam network.
+        if not GRADE_SUBNET:
+            raise RuntimeError("no static address is recorded for this VM and PVE_GRADE_SUBNET "
+                               "is not set; refusing an address reported by the VM itself")
         ip = vm_ip(vmid)
     if not ip:
         raise RuntimeError("could not determine the VM's IP (guest agent up?)")
@@ -537,7 +578,8 @@ def grade_target(vmid: int) -> tuple:
     if GRADE_HOSTKEY == "off":
         key = ""
     elif not key and GRADE_HOSTKEY == "require":
-        raise RuntimeError("no SSH host key is recorded for this VM (seed it again to record one)")
+        raise RuntimeError("no SSH host key is recorded for this VM; seed it again to record one, "
+                           "or set PVE_GRADE_HOSTKEY=auto to grade without the check")
     return str(addr), key
 
 
@@ -554,6 +596,9 @@ def grade(vmid: int, exam_id: str) -> dict:
         cmd += ["--jump", GRADER_JUMP]
     if hostkey:
         cmd += ["--hostkey", hostkey]
+    else:
+        # Reached only when PVE_GRADE_HOSTKEY is "auto" or "off".
+        cmd += ["--no-hostkey"]
     if GRADE_REBOOT:
         cmd += ["--reboot"]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
@@ -703,7 +748,7 @@ def _run_seed_job(job_id, specs):
     job["done"] = True
 
 
-_SEED_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+_SEED_NAME_RE = re.compile(r"[a-z][a-z0-9-]{0,30}")
 
 
 def _clean_seed_spec(s) -> dict:
@@ -714,7 +759,7 @@ def _clean_seed_spec(s) -> dict:
     if not 100 <= vmid <= 999999999:
         raise ValueError(f"VMID {vmid} is out of range")
     name = str(s["name"])
-    if not _SEED_NAME_RE.match(name):
+    if not _SEED_NAME_RE.fullmatch(name):
         raise ValueError("VM name must be lowercase letters, digits and dashes")
     ip = ipaddress.IPv4Address(str(s["ip"]))
     if not ip.is_private or ip.is_loopback or ip.is_link_local:
@@ -731,6 +776,17 @@ def seed_pool(payload) -> dict:
     specs = [_clean_seed_spec(s) for s in specs]
     if not os.path.exists(SEED_SCRIPT):
         raise RuntimeError(f"seed script not found at {SEED_SCRIPT}")
+    if not valid_pools(PVE_POOL) or not valid_snapshot(SNAPSHOT):
+        raise ValueError("the configured pool or snapshot is not a valid Proxmox name")
+    # Seeding refreshes an existing VM, so one outside the pool must not be named.
+    members = pool_vmids(fresh=True)
+    visible = visible_vmids()
+    for s in specs:
+        if s["vmid"] == TEMPLATE_VMID:
+            raise Denied(f"VMID {s['vmid']} is the template; refusing to seed over it.")
+        if s["vmid"] in visible and s["vmid"] not in members:
+            raise Denied(f"VMID {s['vmid']} already exists and is not a member of the "
+                         f"'{PVE_POOL}' pool; refusing to seed over it.")
     job_id = uuid.uuid4().hex[:12]
     _seed_jobs[job_id] = {"vms": {int(s["vmid"]): "pending" for s in specs}, "log": {}, "done": False}
     threading.Thread(target=_run_seed_job, args=(job_id, specs), daemon=True).start()

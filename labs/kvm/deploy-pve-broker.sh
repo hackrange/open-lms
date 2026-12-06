@@ -47,6 +47,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -n "$TOKEN" ] && [ -n "$LMS_URL" ] && [ -n "$JUMP" ] || die "token, LMS URL and jump host are required."
 [ -n "$ALLOW_FROM" ] || read -rp "Address the LMS connects from (only it may reach the broker): " ALLOW_FROM
 [[ "$ALLOW_FROM" =~ ^[0-9A-Fa-f:.,/\ ]+$ ]] || die "--allow-from must be addresses or CIDRs, comma separated."
+# These are written to the broker's settings file, one per line, and the jump
+# host is later used in ssh commands: whole value, characters first.
+case "$TOKEN$LMS_URL" in *[[:space:][:cntrl:]]*) die "the token and the LMS URL may not hold spaces or line breaks." ;; esac
+case "$JUMP" in -*|*[!A-Za-z0-9_.@:-]*) die "--jump must look like root@host or root@host:22." ;; esac
+case "$SUBNET" in *[!0-9.]*) die "--subnet must be an address prefix such as 10.0.20." ;; esac
+case "$PORT" in ''|*[!0-9]*) die "--port must be a number." ;; esac
+case "$BIND" in ''|*[!0-9A-Fa-f:.]*) die "--bind must be an IP address." ;; esac
 
 # jq is for the grader
 { command -v python3 && command -v jq && command -v ssh; } >/dev/null 2>&1 \

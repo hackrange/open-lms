@@ -9,8 +9,11 @@
 #   3. enforces the approved private networks: lab-privnet reaches only those;
 #      lab-egress reaches the public internet plus, with the limit on, only
 #      the approved private networks;
-#   4. keeps labs on a shared network apart from each other (LAB_ISOLATE=off
-#      turns this off).
+#   4. keeps labs on a shared network apart from each other, and refuses new
+#      connections from a lab to the node's own containers (broker, guacd,
+#      gateway) except to the gateway on lab-aptnet (LAB_ISOLATE=off turns
+#      this off).  If that filter cannot be loaded the script exits non-zero,
+#      with the other rules in place.
 #
 # Settings come from /etc/lms-lab-guard.conf (or the environment):
 #   LMS_ADDRS   addresses allowed to reach the published ports (space separated
@@ -36,6 +39,7 @@ GUARD_PORTS="${GUARD_PORTS:-8080 8443 9000 9443}"
 LAB_NETS="${LAB_NETS:-lab-net lab-egress lab-aptnet lab-fwnet lab-privnet}"
 EGRESS_NET="${EGRESS_NET:-lab-egress}"
 PRIV_NET="${PRIV_NET:-lab-privnet}"
+APT_NET="${APT_NET:-lab-aptnet}"
 LAB_DIR="${LAB_DIR:-/opt/lms-labs}"
 PRIVATE_LIST="${PRIVATE_LIST:-$LAB_DIR/aptproxy/lab.d/private-net.list}"
 FWD="LAB_GUARD_FWD"; SRC="LAB_GUARD_SRC"; INP="LAB_GUARD_IN"
@@ -182,10 +186,12 @@ iptables -N DOCKER-USER 2>/dev/null || true
 }
 # ------------------------------------------------- labs kept apart ----------
 # Containers on one bridge are switched, not routed, so the rules above never
-# see them.  On each shared lab network a container may talk only to the
-# node's own services, not to another learner's lab.
+# see them.  On each shared lab network a lab cannot reach another lab, and it
+# only answers the node's own containers: it cannot open a connection to them.
+# The one exception is the gateway on lab-aptnet, which checks the port itself.
 isolated=0
 iso_state="off"
+iso_failed=0
 if [ "${LAB_ISOLATE:-on}" != "off" ]; then
     if command -v nft >/dev/null 2>&1; then
         lab_ids=" $(docker ps -q --no-trunc --filter label=lab.managed 2>/dev/null | tr '\n' ' ')"
@@ -206,7 +212,12 @@ if [ "${LAB_ISOLATE:-on}" != "off" ]; then
 "
             if [ -n "$infra" ]; then
                 rules="$rules        meta ibrname \"$br\" ip saddr { $infra } accept
-        meta ibrname \"$br\" ip daddr { $infra } accept
+"
+                # A SYN without ACK opens a connection; everything else is a reply.
+                [ "$n" = "$APT_NET" ] || rules="$rules        meta ibrname \"$br\" ip daddr { $infra } tcp flags & (syn | ack) == syn drop
+"
+                rules="$rules        meta ibrname \"$br\" ip daddr { $infra } ip protocol tcp accept
+        meta ibrname \"$br\" ip daddr { $infra } icmp type { echo-reply, destination-unreachable } accept
 "
             fi
             rules="$rules        meta ibrname \"$br\" drop
@@ -218,9 +229,11 @@ if [ "${LAB_ISOLATE:-on}" != "off" ]; then
             iso_state="on ($isolated shared network(s))"
         else
             iso_state="FAILED to load (labs on a shared network can reach each other)"
+            iso_failed=1
         fi
     else
         iso_state="NOT ACTIVE: the nft command is missing (install nftables)"
+        iso_failed=1
     fi
 else
     nft delete table bridge lab_guard 2>/dev/null || true
@@ -231,3 +244,7 @@ fi
     log "ports $GUARD_PORTS limited to: $LMS_ADDRS; ${#bridges[@]} lab network(s) cut off from the host"
     log "approved private networks: ${cidrs[*]:-(none)}; Full internet limit: $([ "$restrict" = 1 ] && echo on || echo off)"
 }
+
+# Fail closed.  The rules above are already in place; only the exit code says
+# the node is not ready.
+[ "$iso_failed" = 0 ] || die "the filter that keeps labs apart is not in place: $iso_state. Install nftables and check that 'nft list ruleset' works, or set LAB_ISOLATE=off in $CONF to run without it."

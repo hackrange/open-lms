@@ -21,15 +21,29 @@ LEGACY_PASSWORD_FILE="/var/lib/mysql/.passwords"
 
 log() { echo "[entrypoint] $*"; }
 
+# For names inside folders the web user can write: a link or anything else
+# unexpected at the name is removed first, so root never acts on a link's target.
+real_dir() {
+    if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then rm -rf "$1"; fi
+    mkdir -p "$1"
+}
+real_file() {
+    if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then rm -rf "$1"; fi
+    touch "$1"
+}
+
 # --- 1. First-boot persistent seeding ---
-mkdir -p "${PERSIST}/config/logs" "${PERSIST}/branding" \
+mkdir -p "${PERSIST}/config" "${PERSIST}/branding" \
          "${PERSIST}/backups" "${PERSIST}/images" "${PERSIST}/logs" \
          "${PERSIST}/mail-attachments" "${PERSIST}/php-sessions"
+real_dir "${PERSIST}/config/logs"
 
 # PHP sessions live on the volume so a redeploy does not sign everyone out.
 # Carry over any left in the in-container path.
 if [ -d /var/lib/php/sessions ] && [ -n "$(ls -A /var/lib/php/sessions 2>/dev/null)" ]; then
-    cp -a /var/lib/php/sessions/. "${PERSIST}/php-sessions/" 2>/dev/null || true
+    # Session files only, and never written through a link at the same name.
+    find /var/lib/php/sessions -maxdepth 1 -type f -name 'sess_*' \
+        -exec cp -a --remove-destination -t "${PERSIST}/php-sessions/" {} + 2>/dev/null || true
 fi
 chown -hR www-data:www-data "${PERSIST}/php-sessions"
 chmod 700 "${PERSIST}/php-sessions"
@@ -59,8 +73,9 @@ ln -sf "${PERSIST}/config/config.php" "${APP_ROOT}/config/config.php"
 rm -rf "${APP_ROOT}/config/logs"; ln -sf "${PERSIST}/config/logs" "${APP_ROOT}/config/logs"
 # logs/ must be www-data-writable: the www-data cron jobs append to
 # logs/cron.log.
-mkdir -p "${PERSIST}/cache/avatars"
-mkdir -p "${PERSIST}/cache/teams-images"
+mkdir -p "${PERSIST}/cache"
+real_dir "${PERSIST}/cache/avatars"
+real_dir "${PERSIST}/cache/teams-images"
 # backups/ is www-data-writable for the admin Backup and Restore page.
 mkdir -p "${PERSIST}/backups"
 chown -hR www-data:www-data "${PERSIST}/images" "${PERSIST}/branding" "${PERSIST}/config" "${PERSIST}/logs" "${PERSIST}/cache" "${PERSIST}/backups" "${PERSIST}/mail-attachments"
@@ -293,26 +308,29 @@ touch "${AUDIT_FILE}"
 chown -h root:www-data "${AUDIT_FILE}"; chmod 640 "${AUDIT_FILE}"
 
 # Part files for resumable uploads.
-mkdir -p "${PERSIST}/uploads/parts"
+mkdir -p "${PERSIST}/uploads"
+real_dir "${PERSIST}/uploads/parts"
 chmod 700 "${PERSIST}/uploads/parts"
 chown -hR www-data:www-data "${PERSIST}/uploads"
 
 # HLS copies of captioned videos. Derived data; safe to delete.
-mkdir -p "${PERSIST}/hls/.work"
+mkdir -p "${PERSIST}/hls"
+real_dir "${PERSIST}/hls/.work"
 chmod 750 "${PERSIST}/hls" "${PERSIST}/hls/.work"
 chown -hR www-data:www-data "${PERSIST}/hls"
 
 # Lab proxy RewriteMap. Must exist before Apache starts.
 mkdir -p "${PERSIST}/guacproxy"
-touch "${PERSIST}/guacproxy/routes.map"
+real_file "${PERSIST}/guacproxy/routes.map"
 # Pinned node certificates, input to lms-node-tls-sync.
-mkdir -p "${PERSIST}/guacproxy/nodetls"
+real_dir "${PERSIST}/guacproxy/nodetls"
 chown -hR www-data:www-data "${PERSIST}/guacproxy"
 /usr/local/sbin/lms-node-tls-sync || true
 
 # Exam console RewriteMaps. Must exist before Apache starts.
 mkdir -p "${PERSIST}/pvevnc"
-touch "${PERSIST}/pvevnc/routes.map" "${PERSIST}/pvevnc/cookie.map"
+real_file "${PERSIST}/pvevnc/routes.map"
+real_file "${PERSIST}/pvevnc/cookie.map"
 chmod 640 "${PERSIST}/pvevnc/routes.map" "${PERSIST}/pvevnc/cookie.map"
 chown -hR www-data:www-data "${PERSIST}/pvevnc"
 

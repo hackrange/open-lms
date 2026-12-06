@@ -154,7 +154,14 @@ if [ ! -f guac-tls/certs/tls.crt ]; then
 fi
 
 # ----------------------------------------------------------- 5. Lab images ----
-log "Building lab images (this can take several minutes on first run)..."
+# The desktop image is about 8 GB and needs twice that while it is built.
+if ! docker image inspect kali-lab-gui:latest >/dev/null 2>&1; then
+    docker_root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
+    free_gb=$(( $(df -Pk "$docker_root" | awk 'NR==2 {print $4}') / 1048576 ))
+    [ "$free_gb" -ge 35 ] || [ "${SKIP_DISK_CHECK:-0}" = 1 ] \
+        || die "Only ${free_gb} GB free under ${docker_root}. The lab images need 35 GB to build (SKIP_DISK_CHECK=1 to try anyway)."
+fi
+log "Building lab images (the first run can take an hour on a small machine)..."
 docker build -t kali-lab-ssh:latest images/kali-lab-ssh >/dev/null
 docker build -t kali-lab-gui:latest images/kali-lab-gui >/dev/null
 
@@ -180,50 +187,96 @@ for i in $(seq 1 40); do
 done
 
 # ------------------------------------------- 8. Rotate the Guacamole admin -----
-# Not best effort: stop unless guacadmin/guacadmin is shown to be refused.
-default_guac_token() {
-    curl -s --data-urlencode "username=guacadmin" --data-urlencode "password=guacadmin" \
-        http://127.0.0.1:8082/api/tokens 2>/dev/null | grep -o '"authToken":"[^"]*"' | cut -d'"' -f4 || true
+# Not best effort: stop unless the gateway is shown to refuse guacadmin/guacadmin
+# and to accept the generated password.  No answer is not a refusal.
+# guac_login PASSWORD sets GUAC_STATE: ok (accepted, token in GUAC_TOKEN),
+# refused (the gateway answered 403) or unknown (anything else).
+guac_login() {
+    local out
+    GUAC_STATE=unknown; GUAC_TOKEN=""
+    out="$(curl -s -m 20 -w '\n%{http_code}' --data-urlencode "username=guacadmin" --data-urlencode "password=$1" \
+        http://127.0.0.1:8082/api/tokens 2>/dev/null)" || return 0
+    case "${out##*$'\n'}" in
+        200) GUAC_TOKEN="$(printf '%s' "$out" | grep -o '"authToken":"[^"]*"' | cut -d'"' -f4 || true)"
+             if [ -n "$GUAC_TOKEN" ]; then GUAC_STATE=ok; fi ;;
+        403) GUAC_STATE=refused ;;
+    esac
+    return 0
 }
 if [ "${code:-000}" != "200" ]; then
     echo "ERROR: the Guacamole gateway did not come up, so the default administrator login could not be checked or changed." >&2
     echo "       Fix the gateway (docker compose logs guacamole) and run this installer again." >&2
     exit 1
 fi
-TOKEN="$(default_guac_token)"
-if [ -n "${TOKEN:-}" ]; then
+guac_login guacadmin
+if [ "$GUAC_STATE" = ok ]; then
     curl -s -o /dev/null -X PUT -H "Content-Type: application/json" \
         -d "{\"oldPassword\":\"guacadmin\",\"newPassword\":\"${GUAC_ADMIN_PASSWORD}\"}" \
-        "http://127.0.0.1:8082/api/session/data/postgresql/users/guacadmin/password?token=${TOKEN}" || true
-    if [ -n "$(default_guac_token)" ]; then
-        echo "ERROR: the Guacamole administrator still accepts the default password guacadmin/guacadmin." >&2
-        echo "       Change it by hand in the gateway (Settings, Users, guacadmin) and run this installer again." >&2
-        exit 1
-    fi
-    log "Guacamole admin password rotated."
-else
-    log "Guacamole default administrator login is not accepted (already changed)."
+        "http://127.0.0.1:8082/api/session/data/postgresql/users/guacadmin/password?token=${GUAC_TOKEN}" || true
+    guac_login guacadmin
 fi
+case "$GUAC_STATE" in
+    refused) ;;
+    ok) echo "ERROR: the Guacamole administrator still accepts the default password guacadmin/guacadmin." >&2
+        echo "       In the gateway (Settings, Users, guacadmin) set it to the GUAC_ADMIN_PASSWORD value in $HERE/.env and run this installer again." >&2
+        exit 1 ;;
+    *)  echo "ERROR: the Guacamole gateway gave no clear answer when the default administrator login was tried," >&2
+        echo "       so it could not be shown that guacadmin/guacadmin is refused. Nothing was assumed." >&2
+        echo "       Check the gateway (docker compose logs guacamole guac-db) and run this installer again." >&2
+        exit 1 ;;
+esac
+guac_login "$GUAC_ADMIN_PASSWORD"
+if [ "$GUAC_STATE" != ok ]; then
+    echo "ERROR: the default Guacamole login is refused, but the administrator password in $HERE/.env" >&2
+    echo "       (GUAC_ADMIN_PASSWORD) was not accepted either, so the password change could not be confirmed." >&2
+    echo "       In the gateway (Settings, Users, guacadmin) set the password to that value, or wait a few" >&2
+    echo "       minutes if logins are being throttled, and run this installer again." >&2
+    exit 1
+fi
+log "Guacamole admin: the default login is refused and the generated password is accepted."
 
 # ------------------------------------------------------ 9. Node firewall -------
 # ufw cannot close ports Docker publishes.  lab-node-guard.sh limits them to
-# the LMS address: pass LMS_HOST_IP=... or answer the prompt.
+# the LMS address: pass LMS_HOST_IP=... or answer the prompt.  Several
+# addresses or CIDRs may be given, separated by spaces or commas.
 GUARD_CONF=/etc/lms-lab-guard.conf
 GUARD_ON=0
 if [ ! -f "$GUARD_CONF" ]; then
     LMS_IP="${LMS_HOST_IP:-}"
     if [ -z "$LMS_IP" ] && [ -t 0 ]; then
-        read -rp "Address the LMS connects from (limits ports 8443 and 9443 to it): " LMS_IP
+        read -rp "Address(es) the LMS connects from (limits ports 8443 and 9443 to them): " LMS_IP
     fi
-    if [[ "$LMS_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$ ]]; then
-        printf '# Addresses allowed to reach this lab node'"'"'s published ports (the LMS host).\nLMS_ADDRS="%s"\n' "$LMS_IP" > "$GUARD_CONF"
+    LMS_IP="${LMS_IP//,/ }"
+    # Refuse other characters first: the value is written to a file the guard sources.
+    LMS_LIST=""
+    LMS_BAD=0
+    case "$LMS_IP" in *[!0-9./\ ]*) LMS_BAD=1 ;; esac
+    if [ "$LMS_BAD" = 0 ]; then
+        for a in $LMS_IP; do
+            [[ "$a" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$ ]] || LMS_BAD=1
+            LMS_LIST="${LMS_LIST:+$LMS_LIST }$a"
+        done
+    fi
+    if [ "$LMS_BAD" = 1 ]; then
+        echo "ERROR: the LMS address may hold only IPv4 addresses or CIDRs, separated by spaces or commas." >&2
+        LMS_LIST=""
+    fi
+    if [ -n "$LMS_LIST" ]; then
+        printf '# Addresses allowed to reach this lab node'"'"'s published ports (the LMS host).\nLMS_ADDRS="%s"\n' "$LMS_LIST" > "$GUARD_CONF"
         chmod 644 "$GUARD_CONF"
     fi
+elif [ -n "${LMS_HOST_IP:-}" ]; then
+    log "NOTE: $GUARD_CONF already exists and was kept; LMS_HOST_IP was not applied. Edit LMS_ADDRS in that file to change the addresses."
 fi
 # Fail closed: no guard, no install.  LAB_NODE_GUARD=off skips it for a node
 # behind a firewall you manage yourself.
 if [ ! -f "$GUARD_CONF" ] && [ "${LAB_NODE_GUARD:-on}" != "off" ]; then
     echo "ERROR: the node firewall needs the address the LMS connects from." >&2
+    if docker compose -f docker-compose.labs.yml -f docker-compose.remote.yml --env-file .env stop guac-tls >/dev/null 2>&1; then
+        echo "       Ports 8443 and 9443 were closed again (the guac-tls service is stopped)." >&2
+    else
+        echo "       The guac-tls service could NOT be stopped: ports 8443 and 9443 are still open. Stop it by hand." >&2
+    fi
     echo "       Run again with LMS_HOST_IP=<address>, or with LAB_NODE_GUARD=off to manage the firewall yourself." >&2
     exit 1
 fi
@@ -241,8 +294,24 @@ if [ -f "$GUARD_CONF" ]; then
         # reapply the guard at once, or it would be open internet.
         if ! docker network inspect lab-privnet >/dev/null 2>&1; then
             docker network create lab-privnet >/dev/null
-            /usr/local/sbin/lab-node-guard.sh >/dev/null
+            if ! /usr/local/sbin/lab-node-guard.sh >/dev/null; then
+                docker network rm lab-privnet >/dev/null 2>&1 || true
+                GUARD_ON=0
+            fi
         fi
+    fi
+    # Fail closed: without the guard the published ports come down again.
+    if [ "$GUARD_ON" != 1 ] && [ "${LAB_NODE_GUARD:-on}" != "off" ]; then
+        echo "ERROR: the node firewall (lab-node-guard.sh) could not be applied; its own message is above." >&2
+        if docker compose -f docker-compose.labs.yml -f docker-compose.remote.yml --env-file .env stop guac-tls >/dev/null 2>&1; then
+            echo "       Ports 8443 and 9443 were closed again (the guac-tls service is stopped)." >&2
+        else
+            echo "       The guac-tls service could NOT be stopped: ports 8443 and 9443 are still open. Stop it by hand." >&2
+        fi
+        echo "       Fix the cause and run this installer again. LAB_ISOLATE=off in $GUARD_CONF runs the guard without" >&2
+        echo "       the filter that keeps labs apart; LAB_NODE_GUARD=off installs without the guard, for a node behind" >&2
+        echo "       a firewall you manage yourself." >&2
+        exit 1
     fi
 fi
 
@@ -256,27 +325,33 @@ cat <<EOF
   LAB NODE READY on $(hostname)  ($IP)
 
   Register it in the LMS:
-    Admin -> Integrations -> Live Labs -> Add or update a node
+    Admin -> Integrations -> Live Labs, tab "Lab nodes", card "Add a node"
+    (saving under the name of an existing node updates that node)
   ----------------------------------------------------------
     Name:               $(hostname)
-    Mode:               Remote
+    Mode:               Remote server
     Broker URL:         https://$IP:9443
     Broker shared secret: $BROKER_SECRET
-    Guacamole URL:      https://$IP:8443
+    Guacamole URL (TLS front): https://$IP:8443
     Guacamole API URL:  https://$IP:8443
     Node certificate fingerprint (SHA-256):
                         $TLS_FP
-    Guacamole JSON secret: $JSON_SECRET_KEY
-    Capacity:           10
+    Guacamole JSON secret (32 hex): $JSON_SECRET_KEY
+    Capacity (max concurrent labs): 10
   ----------------------------------------------------------
+    Leave "Remote broker auth (optional)" blank and "Enabled" ticked.
+    Click "Add node", then "Test" in the node's row.
+
     Guacamole admin console: https://$IP:8443   (guacadmin / $GUAC_ADMIN_PASSWORD)
 
   The Guacamole admin console is also on http://127.0.0.1:8082 on this node.
+  This block holds three secrets. Do not paste it into a ticket or a chat.
 ============================================================
 EOF
 
 if [ "$GUARD_ON" = 1 ]; then
     log "Node firewall is on: ports 8443 and 9443 answer only to the address(es) in $GUARD_CONF."
+    log "Listed now: $(. "$GUARD_CONF"; echo "${LMS_ADDRS:-}"). It must be the address this node sees the LMS connect from."
 else
     printf '\n\033[1;31m[deploy] WARNING:\033[0m ports 8443 and 9443 are open to every host that can reach this node.\n' >&2
     echo "  Put the LMS address in $GUARD_CONF as  LMS_ADDRS=\"<LMS_HOST_IP>\"  and run this script again." >&2

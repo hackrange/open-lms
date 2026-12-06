@@ -40,6 +40,8 @@ labs/guacamole/initdb/
 labs/aptproxy/lab.d/rules.conf
 # Broker-written backup of the last ruleset that parsed (see /net-rules).
 labs/aptproxy/lab.d/.rules.conf.last
+# Broker-written list of each lab's gateway port.
+labs/aptproxy/lab.d/labs.map
 *.env
 .env
 *.token

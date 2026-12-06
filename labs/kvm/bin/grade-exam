@@ -7,12 +7,13 @@
 #
 # Usage:
 #   grade-exam --target IP --key /path/grader_key [--user grader] \
-#              --exam /path/exam.json [--pretty]
+#              --exam /path/exam.json [--pretty] \
+#              (--hostkey "TYPE BASE64" | --no-hostkey)
 #
 # Author: Tim Rice
 set -euo pipefail
 
-TARGET=""; KEY=""; USER="grader"; EXAM=""; PRETTY=0; JUMP=""; REBOOT=0; HOSTKEY=""
+TARGET=""; KEY=""; USER="grader"; EXAM=""; PRETTY=0; JUMP=""; REBOOT=0; HOSTKEY=""; NOHOSTKEY=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --target) TARGET="$2"; shift 2;;
@@ -21,17 +22,19 @@ while [ $# -gt 0 ]; do
         --exam) EXAM="$2"; shift 2;;
         --jump) JUMP="$2"; shift 2;;   # ProxyJump host, e.g. root@pve1:7722
         --hostkey) HOSTKEY="$2"; shift 2;;  # "<type> <base64>": the only host key accepted
+        --no-hostkey) NOHOSTKEY=1; shift;;  # connect without checking the VM's host key
         --reboot) REBOOT=1; shift;;    # reboot the VM before grading (real-exam style)
         --pretty) PRETTY=1; shift;;
         *) echo "unknown arg: $1" >&2; exit 1;;
     esac
 done
 [ -n "$TARGET" ] && [ -n "$KEY" ] && [ -n "$EXAM" ] || {
-    echo "usage: grade-exam --target IP --key KEY --exam exam.json [--user grader] [--jump host] [--pretty]" >&2; exit 1; }
+    echo "usage: grade-exam --target IP --key KEY --exam exam.json (--hostkey KEY | --no-hostkey) [--user grader] [--jump host] [--pretty]" >&2; exit 1; }
 [ -f "$EXAM" ] || { echo "exam file not found: $EXAM" >&2; exit 1; }
 
 # --jump tunnels every SSH check through a jump host.
-# --hostkey pins the VM's host key; without it the key is not checked.
+# --hostkey pins the VM's host key.  Without it nothing is graded unless
+# --no-hostkey says the key need not be checked.
 if [ -n "$HOSTKEY" ]; then
     [[ "$TARGET" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "--hostkey needs an IPv4 --target" >&2; exit 1; }
     [ "${#HOSTKEY}" -ge 60 ] && [ "${#HOSTKEY}" -le 1000 ] \
@@ -43,9 +46,12 @@ if [ -n "$HOSTKEY" ]; then
     SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN"
          -o GlobalKnownHostsFile=/dev/null -o "HostKeyAlgorithms=${HOSTKEY%% *}"
          -o CheckHostIP=no -o ConnectTimeout=15 -o LogLevel=ERROR)
-else
+elif [ "$NOHOSTKEY" = 1 ]; then
     SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
          -o ConnectTimeout=15 -o LogLevel=ERROR)
+else
+    echo "no host key to check the VM against: pass --hostkey, or --no-hostkey to grade without the check" >&2
+    exit 1
 fi
 [ -n "$JUMP" ] && SSH+=(-o "ProxyJump=$JUMP")
 SSH+=("${USER}@${TARGET}")
