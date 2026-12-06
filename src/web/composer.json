@@ -1,0 +1,26 @@
+{
+    "name": "lms/platform",
+    "description": "Self-contained LMS platform",
+    "type": "project",
+    "license": "MIT",
+    "authors": [
+        { "name": "Tim Rice" }
+    ],
+    "require": {
+        "php": ">=8.4",
+        "onelogin/php-saml": "^4.3",
+        "phpmailer/phpmailer": "^7.4",
+        "spomky-labs/otphp": "^11.3",
+        "bacon/bacon-qr-code": "^3.0",
+        "dompdf/dompdf": "^3.0"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "autoload": {
+        "psr-4": {
+            "Lms\\": "includes/classes/"
+        }
+    }
+}

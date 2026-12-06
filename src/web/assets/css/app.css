@@ -1,0 +1,1431 @@
+/* =============================================================================
+   LMS Platform - application styles
+   Author: Tim Rice
+
+   Layout and components use the CSS custom properties set by the shared header.
+   ============================================================================= */
+
+:root {
+    --brand: #D71105;
+    --brand-hover: #5E0C09;
+    --header: #0E0E0E;
+    --footer: #0E0E0E;
+    --body-bg: #FFFFFF;
+    --box: #F5F5F5;
+    --muted: #686868;
+    --success: #0D9700;
+    --text: #0E0E0E;
+    --radius: 10px;
+    --nav-width: 260px;
+    --border: #e2e2e2;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+}
+
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background-color: var(--body-bg);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+a { color: var(--brand); text-decoration: none; }
+a:hover { color: var(--brand-hover); text-decoration: underline; }
+
+/* ---------------------------------------------------------------- app shell */
+.app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+
+.topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background-color: var(--header);
+    color: #fff;
+    padding: 0 20px;
+    height: 56px;
+    flex: 0 0 auto;
+}
+.topbar .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    color: #fff;
+    font-size: 1.05rem;
+}
+.topbar .brand img { height: 30px; }
+.topbar .user-menu { display: flex; align-items: center; gap: 16px; }
+.topbar .user-menu a { color: #fff; }
+.topbar .user-menu a:hover { color: var(--brand); text-decoration: none; }
+
+/* Session clock. Tabular digits so the line does not twitch. */
+.session-clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+    cursor: default;
+}
+.session-clock-time { min-width: 3.4em; }
+.session-clock.is-paused { opacity: 0.5; }
+
+/* Narrow screens give the name and the controls the room instead. */
+@media (max-width: 640px) {
+    .session-clock { display: none; }
+}
+
+/* Impersonation ("view as") banner: deliberately high-contrast. */
+.impersonation-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background-color: #8a5a00;
+    color: #fff;
+    padding: 8px 20px;
+    font-size: 0.9rem;
+    flex: 0 0 auto;
+}
+.impersonation-bar .muted { color: rgba(255, 255, 255, 0.75); }
+.impersonation-bar strong { color: #fff; }
+.impersonation-bar .btn-sm {
+    padding: 4px 12px;
+    font-size: 0.85rem;
+}
+
+.layout { display: flex; flex: 1 1 auto; min-height: 0; }
+
+/* ------------------------------------------------------------------ sidebar */
+.sidebar {
+    width: var(--nav-width);
+    flex: 0 0 var(--nav-width);
+    background-color: var(--box);
+    border-right: 1px solid var(--border);
+    padding: 8px 0 16px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    transition: width 0.15s ease, flex-basis 0.15s ease;
+}
+
+/* Drag handle between the sidebar and the page. A sibling of the sidebar,
+   so it never scrolls away with the links. */
+.sidebar-resizer {
+    flex: 0 0 5px;
+    width: 5px;
+    align-self: stretch;
+    background-color: transparent;
+    border: 0;
+    padding: 0;
+    cursor: col-resize;
+    touch-action: none;
+}
+.sidebar-resizer:hover,
+.sidebar-resizer:focus-visible,
+.sidebar-resizer.is-dragging {
+    background-color: var(--brand);
+    outline: none;
+}
+/* The rail is a fixed width, so there is nothing to drag while it is on. */
+.sidebar.is-rail + .sidebar-resizer { display: none; }
+/* Follow the pointer exactly while dragging, and stop the page selecting text. */
+.sidebar.is-resizing { transition: none; }
+body.is-nav-resizing { user-select: none; cursor: col-resize; }
+
+/* Dedicated top row holding the icon-only rail toggle (no overlap with links). */
+.sidebar .sidebar-head {
+    display: flex;
+    justify-content: flex-end;
+    padding: 4px 12px;
+}
+.sidebar .rail-toggle {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius);
+    color: var(--muted);
+    cursor: pointer;
+}
+.sidebar .rail-toggle:hover { color: var(--brand); background-color: #ececec; }
+
+/* Section heading: a button that collapses or expands its links. */
+.sidebar .nav-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    text-transform: uppercase;
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding: 14px 20px 6px;
+    text-align: left;
+}
+.sidebar .nav-section:hover { color: var(--text); }
+.sidebar .nav-section-caret { transition: transform 0.15s ease; font-size: 0.7rem; }
+.sidebar .nav-group.collapsed .nav-section-caret { transform: rotate(-90deg); }
+.sidebar .nav-group.collapsed .nav-group-body { display: none; }
+
+.sidebar a.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 20px;
+    color: var(--text);
+    border-left: 3px solid transparent;
+    white-space: nowrap;
+}
+.sidebar a.nav-link:hover { background-color: #ececec; text-decoration: none; }
+.sidebar a.nav-link.active {
+    border-left-color: var(--brand);
+    color: var(--brand);
+    background-color: #fff;
+    font-weight: 600;
+}
+.sidebar a.nav-link i { width: 18px; text-align: center; flex: 0 0 auto; }
+
+/* ------------------------------------------------ expandable nav item (Discussion) */
+.sidebar .nav-expand-toggle {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 20px;
+    color: var(--text);
+    background: transparent;
+    border: 0;
+    border-left: 3px solid transparent;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+}
+.sidebar .nav-expand-toggle:hover { background-color: #ececec; }
+.sidebar .nav-expand-item.active .nav-expand-toggle { color: var(--brand); font-weight: 600; }
+.sidebar .nav-expand-toggle i { width: 18px; text-align: center; flex: 0 0 auto; }
+.sidebar .nav-expand-caret { margin-left: auto; transition: transform 0.15s ease; font-size: 0.7rem; }
+.sidebar .nav-expand-item.collapsed .nav-expand-caret { transform: rotate(-90deg); }
+.sidebar .nav-expand-item.collapsed .nav-sub { display: none; }
+/* Channel links: indented under the toggle, a touch smaller. */
+.sidebar .nav-sub a.nav-link { padding-left: 46px; font-size: 0.92rem; }
+.sidebar .nav-sub a.nav-link i { font-size: 0.8rem; }
+
+/* ------------------------------------------- course lessons in the sidebar */
+.sidebar a.nav-link.nav-course-title { font-weight: 600; }
+/* One chapter, expandable. The current chapter carries the brand accent. */
+.sidebar .nav-course-group .nav-expand-toggle { overflow: hidden; }
+.sidebar .nav-course-group .nav-expand-toggle > .nav-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sidebar .nav-course-group.active > .nav-expand-toggle {
+    border-left-color: var(--brand);
+    background-color: #fff;
+}
+/* Count of lessons left in a chapter, or finished in the completed list. */
+.sidebar .nav-expand-item .nav-count {
+    margin-left: auto;
+    padding-left: 8px;
+    font-size: 0.75rem;
+    color: var(--muted);
+    flex: 0 0 auto;
+}
+.sidebar .nav-expand-item .nav-count + .nav-expand-caret { margin-left: 8px; }
+/* Unread pill at the end of the row; on the icon's corner in the rail. */
+.sidebar .nav-unread {
+    margin-left: auto;
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: var(--brand, #d71105);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    flex: 0 0 auto;
+}
+.sidebar .nav-unread + .nav-expand-caret { margin-left: 8px; }
+/* A count went up while the page was open (assets/js/nav-unread.js). */
+.nav-unread-notices {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 1080;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: calc(100vw - 32px);
+    pointer-events: none;
+}
+.nav-unread-notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--brand, #d71105);
+    border-radius: var(--radius, 10px);
+    background: var(--header, #0E0E0E);
+    color: #fff;
+    font-size: 0.9rem;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    pointer-events: auto;
+    transition: opacity 0.5s ease, transform 0.5s ease;
+}
+a.nav-unread-notice:hover { color: #fff; text-decoration: none; filter: brightness(1.2); }
+.nav-unread-notice .bi { color: var(--brand, #d71105); }
+.nav-unread-notice.is-leaving { opacity: 0; transform: translateY(8px); }
+@media (prefers-reduced-motion: reduce) {
+    .nav-unread-notice { transition: none; }
+}
+/* One-tap offer to turn notifications on for this device (push-auto.js). */
+.push-banner {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    z-index: 1070;
+    max-width: 640px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-left: 4px solid var(--brand, #d71105);
+    border-radius: var(--radius, 10px);
+    background: var(--header, #0E0E0E);
+    color: #fff;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.push-banner-text { flex: 1 1 240px; font-size: 0.9rem; }
+.push-banner-text .bi { color: var(--brand, #d71105); }
+/* Chapter name above the lessons it holds: a quiet label, not a link. */
+.sidebar .nav-course-chapter {
+    padding: 12px 20px 2px;
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sidebar a.nav-link.nav-sublink {
+    padding: 7px 20px 7px 34px;
+    font-size: 0.92rem;
+    overflow: hidden;
+}
+.sidebar a.nav-link.nav-sublink i { font-size: 0.7rem; }
+.sidebar a.nav-link.nav-sublink .nav-label { overflow: hidden; text-overflow: ellipsis; }
+.sidebar a.nav-link.nav-course-more { color: var(--muted); font-size: 0.85rem; }
+/* A lesson already finished, shown for context inside the open chapter. */
+.sidebar a.nav-link.nav-sublink.is-done { color: var(--muted); }
+.sidebar a.nav-link.nav-sublink.is-done i { color: var(--success); }
+.sidebar a.nav-link.nav-sublink.is-done.active { color: var(--brand); }
+/* Rail is desktop only; below the breakpoint the sidebar is a drawer. */
+@media (min-width: 801px) {
+    /* Rail mode has no room for chapter headings; the icons still link out. */
+    .sidebar.is-rail .nav-course-chapter { display: none; }
+    .sidebar.is-rail a.nav-link.nav-sublink { padding: 10px 0; }
+
+    /* -------------------------------------------------------------- rail (icon) */
+    .sidebar.is-rail { width: 60px; flex-basis: 60px; }
+    .sidebar.is-rail .nav-label,
+    .sidebar.is-rail .nav-section { display: none; }
+    /* Thin divider between icon groups in place of the hidden headings. */
+    .sidebar.is-rail .nav-group + .nav-group { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+    /* In rail mode every section shows its icons regardless of collapsed state. */
+    .sidebar.is-rail .nav-group.collapsed .nav-group-body { display: block; }
+    .sidebar.is-rail a.nav-link { justify-content: center; padding: 10px 0; gap: 0; }
+    .sidebar.is-rail .sidebar-head { justify-content: center; }
+    /* Expandable Discussion item in rail mode: icon only, channels shown as icons. */
+    .sidebar.is-rail .nav-expand-toggle { justify-content: center; padding: 10px 0; gap: 0; }
+    .sidebar.is-rail .nav-expand-caret { display: none; }
+    .sidebar.is-rail .nav-expand-item.collapsed .nav-sub { display: block; }
+    .sidebar.is-rail .nav-sub a.nav-link { padding-left: 0; }
+    /* Unread pill on the icon's corner; the total only. */
+    .sidebar.is-rail .nav-expand-toggle,
+    .sidebar.is-rail a.nav-link { position: relative; }
+    .sidebar.is-rail .nav-unread {
+        position: absolute; top: 2px; right: 8px;
+        min-width: 16px; padding: 0 4px; font-size: 0.62rem; line-height: 14px;
+    }
+    .sidebar.is-rail .nav-sub .nav-unread { display: none; }
+}
+
+/* --------------------------------------------------------------- main area */
+.main {
+    flex: 1 1 auto;
+    padding: 28px 32px;
+    overflow-y: auto;
+}
+.page-title { margin: 0 0 20px; font-size: 1.5rem; }
+
+/* ------------------------------------------------------- sub navigation tabs */
+.subnav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 18px;
+}
+.subnav-link {
+    padding: 8px 16px;
+    color: var(--text);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+}
+.subnav-link:hover { text-decoration: none; color: var(--brand); }
+.subnav-link.active {
+    color: var(--brand);
+    border-bottom-color: var(--brand);
+    font-weight: 600;
+}
+
+/* --------------------------------------------------------------- progress bar */
+.progress-bar {
+    background: var(--box);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    height: 10px;
+    overflow: hidden;
+}
+.progress-fill {
+    background: var(--brand);
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+}
+
+/* ------------------------------------------------------------- course covers */
+/* The cover bleeds to the card edges and keeps a 16:9 shape at every width. */
+.course-cover {
+    display: block;
+    width: calc(100% + 2 * var(--card-pad, 18px));
+    margin: calc(-1 * var(--card-pad, 18px)) calc(-1 * var(--card-pad, 18px)) 14px;
+    aspect-ratio: 16 / 9;
+    height: auto;
+    object-fit: cover;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--box);
+}
+.course-cover-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 2.4rem;
+}
+
+/* ------------------------------------------------------------- confirm modal */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 1000;
+}
+.modal-overlay.open { display: flex; }
+.modal-box {
+    background: #fff;
+    border-radius: var(--radius);
+    padding: 22px 24px;
+    max-width: 460px;
+    width: 100%;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.modal-title { margin: 0 0 10px; font-size: 1.15rem; }
+.modal-message { margin: 0 0 20px; color: var(--text); line-height: 1.5; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+/* The typed confirmation an irreversible action asks for. */
+.modal-phrase { margin: 0 0 18px; }
+.modal-phrase[hidden] { display: none; }
+.modal-phrase-label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 0.9rem; }
+.modal-phrase input { letter-spacing: 0.06em; }
+.modal-actions .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ------------------------------------------------------------------- tables */
+.table { border-collapse: collapse; }
+.table th {
+    text-align: left;
+    border-bottom: 2px solid var(--border);
+    padding: 6px 10px 6px 0;
+    font-size: 0.85rem;
+}
+.table td { border-bottom: 1px solid #eee; padding: 6px 10px 6px 0; vertical-align: middle; }
+
+/* ---------------------------------------------------- authoring drag handles */
+.drag-handle {
+    cursor: grab;
+    color: var(--muted);
+    user-select: none;
+    line-height: 1;
+}
+.drag-handle:active { cursor: grabbing; }
+.chapter-card.dragging,
+.lesson-list li.dragging {
+    opacity: 0.5;
+    background: var(--box);
+}
+.lesson-list li { border-radius: var(--radius); }
+
+/* ---------------------------------------------------------- rich text editor */
+.rt-editor { border: 1px solid var(--border); border-radius: var(--radius); }
+.rt-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px;
+    background: var(--box);
+    border-bottom: 1px solid var(--border);
+}
+.rt-btn {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    line-height: 1.2;
+    color: var(--text);
+}
+.rt-btn:hover { border-color: var(--brand); color: var(--brand); }
+.rt-color { position: relative; display: inline-flex; align-items: center; font-weight: bold; overflow: hidden; }
+.rt-color input[type="color"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.rt-surface {
+    min-height: 240px;
+    border: 0;
+    border-radius: 0 0 var(--radius) var(--radius);
+    overflow-y: auto;
+}
+.rt-surface:focus { outline: none; box-shadow: none; }
+.lesson-text { line-height: 1.6; }
+.lesson-text img { max-width: 100%; height: auto; }
+.lesson-text figure { margin: 22px 0; }
+.lesson-text figure img { display: block; border-radius: var(--radius); }
+.lesson-text figcaption { margin-top: 8px; color: var(--muted); font-size: 0.9rem; font-style: italic; text-align: center; }
+.lesson-text details {
+    margin: 14px 0;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--brand);
+    border-radius: var(--radius);
+    background: var(--box);
+    padding: 10px 14px;
+}
+.lesson-text details > summary { cursor: pointer; }
+.lesson-text details[open] > summary { margin-bottom: 8px; }
+.lesson-text table { border-collapse: collapse; }
+.lesson-text td, .lesson-text th { border: 1px solid var(--border); padding: 6px 10px; }
+.lesson-text pre,
+.rt-surface pre {
+    background: var(--box);
+    border: 1px solid var(--border);
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9rem;
+    white-space: pre-wrap;
+}
+.lesson-text code,
+.rt-surface code {
+    background: var(--box);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+}
+.lesson-text pre code,
+.rt-surface pre code { background: none; padding: 0; }
+.lesson-text blockquote,
+.rt-surface blockquote { border-left: 3px solid var(--brand); margin: 0; padding-left: 14px; color: var(--muted); }
+
+/* ------------------------------------------------------------------- footer */
+.footer {
+    background-color: var(--footer);
+    color: #cfcfcf;
+    text-align: center;
+    padding: 14px;
+    font-size: 0.85rem;
+    flex: 0 0 auto;
+}
+.footer img { height: 22px; vertical-align: middle; margin-right: 8px; }
+
+/* -------------------------------------------------------------------- cards */
+.card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 18px;
+}
+.card {
+    --card-pad: 18px;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: var(--card-pad);
+}
+.card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+.card .muted { color: var(--muted); font-size: 0.9rem; }
+
+/* ------------------------------------------------------------------ buttons */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background-color: var(--brand);
+    color: #fff;
+    border: none;
+    border-radius: var(--radius);
+    padding: 10px 18px;
+    font-size: 0.95rem;
+    cursor: pointer;
+    text-decoration: none;
+}
+.btn:hover { background-color: var(--brand-hover); color: #fff; text-decoration: none; }
+.btn-secondary { background-color: #444; }
+.btn-danger { background-color: #b02a1f; }
+.btn-danger:hover { background-color: #8f2019; }
+.btn-secondary:hover { background-color: #222; }
+.btn-block { width: 100%; justify-content: center; }
+.btn:disabled, .btn[disabled] { opacity: 0.4; cursor: default; }
+.btn:disabled:hover { background-color: #444; }
+
+/* -------------------------------------------------------------------- forms */
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; margin-bottom: 6px; font-weight: 600; }
+.form-control {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 0.95rem;
+}
+.form-control:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
+
+/* ------------------------------------------------------------------- alerts */
+.alert { padding: 12px 16px; border-radius: var(--radius); margin-bottom: 16px; }
+.alert-error { background: #fdeceb; color: #8b0500; border: 1px solid #f4c4c0; }
+.alert-success { background: #eaf7ea; color: #0d5f00; border: 1px solid #bfe6bf; }
+.alert-info { background: var(--box); color: var(--text); border: 1px solid var(--border); }
+.alert-warning { background: #fff5e6; color: #7a4d00; border: 1px solid #f2d29b; }
+
+/* ------------------------------------------------------------- auth screens */
+.auth-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    background: linear-gradient(160deg, var(--header) 0%, #2a2a2a 100%);
+    padding: 20px;
+}
+.auth-card {
+    background: #fff;
+    border-radius: var(--radius);
+    padding: 32px;
+    width: 100%;
+    max-width: 400px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.auth-card .auth-brand {
+    text-align: center;
+    font-size: 1.35rem;
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+.auth-card .auth-sub { text-align: center; color: var(--muted); margin-bottom: 24px; }
+
+/* Course signup / enrollment link: the course pitch above the form. */
+.auth-card.auth-card-wide { max-width: 560px; }
+.enroll-course { border: 1px solid #eee; border-radius: var(--radius); padding: 16px; margin-bottom: 20px; }
+.enroll-course h2 { margin: 0 0 6px; font-size: 1.25rem; }
+.enroll-course .enroll-meta { color: var(--muted); font-size: 0.85rem; margin: 0 0 8px; }
+.enroll-course .enroll-desc { max-height: 220px; overflow-y: auto; font-size: 0.92rem; }
+.enroll-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.85rem; margin: 18px 0; }
+.enroll-divider::before, .enroll-divider::after { content: ""; flex: 1; border-top: 1px solid #eee; }
+
+/* Manage Courses: the shareable signup link on a course card. */
+.signup-link-box { border-top: 1px solid #eee; margin-top: 12px; padding-top: 10px; }
+.signup-link-box .signup-link-row { display: flex; gap: 6px; margin: 6px 0; }
+.signup-link-box .signup-link-row input { flex: 1; min-width: 0; font-size: 0.8rem; }
+
+/* --------------------------------------------------------------- responsive */
+/* Below this width the sidebar becomes an off-canvas drawer opened from the
+   top bar, built from the same markup as the docked sidebar. */
+.nav-drawer-toggle,
+.nav-drawer-close,
+.nav-scrim { display: none; }
+
+@media (max-width: 800px) {
+    .nav-drawer-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        width: 40px;
+        height: 40px;
+        margin-left: -8px;
+        background: transparent;
+        border: 0;
+        border-radius: var(--radius);
+        color: #fff;
+        font-size: 1.3rem;
+        cursor: pointer;
+    }
+
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 1001;
+        height: 100vh;
+        height: 100dvh;
+        width: min(82vw, 320px);
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+        box-shadow: 2px 0 14px rgba(0, 0, 0, 0.3);
+    }
+    .app.nav-open .sidebar { transform: translateX(0); }
+
+    .nav-drawer-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        background: transparent;
+        border: 0;
+        border-radius: var(--radius);
+        color: var(--muted);
+        font-size: 1.05rem;
+        cursor: pointer;
+    }
+
+    /* Desktop affordances: nothing to collapse or drag here. */
+    .sidebar-resizer,
+    .sidebar .rail-toggle { display: none; }
+
+    .nav-scrim {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        background: rgba(0, 0, 0, 0.45);
+        border: 0;
+        padding: 0;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+    }
+    .app.nav-open .nav-scrim { opacity: 1; pointer-events: auto; }
+    /* Stop the page behind the drawer scrolling under a finger drag. */
+    body.nav-drawer-open { overflow: hidden; }
+
+    .topbar { padding: 0 12px; gap: 8px; }
+    .topbar .user-menu { gap: 12px; }
+    /* First thing to give up its room once the hamburger needs space. */
+    .topbar .brand span { display: none; }
+    .main { padding: 20px 16px; }
+}
+
+/* A wide data table scrolls sideways inside its own box. */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 800px) {
+    .table-scroll > table { min-width: 560px; }
+
+    /* Every table in the page body: display:block lets it scroll within itself. */
+    .main table {
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+}
+
+/* ------------------------------------------------------------- chat / teams */
+.btn-sm { padding: 4px 12px; font-size: 0.85rem; }
+
+.chat-list { list-style: none; padding: 0; margin: 10px 0 0; max-height: 460px; overflow-y: auto; }
+.chat-msg { display: flex; gap: 10px; padding: 8px 0; }
+.chat-avatar {
+    flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%;
+    background: var(--brand); color: #fff; display: flex; align-items: center;
+    justify-content: center; font-weight: 700; font-size: 0.9rem;
+}
+.chat-bubble { flex: 1 1 auto; background: var(--box); border-radius: 10px; padding: 8px 12px; }
+.chat-meta { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.chat-author { font-weight: 600; }
+.chat-time { color: var(--muted); font-size: 0.78rem; }
+.chat-subject { font-weight: 600; margin: 2px 0; }
+.chat-body { margin-top: 2px; word-wrap: break-word; overflow-wrap: anywhere; }
+.chat-body p { margin: 0 0 6px; }
+.chat-body img { border-radius: 8px; margin: 4px 0; }
+
+.chat-sort { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.85rem; }
+.chat-sort select { width: auto; padding: 3px 8px; font-size: 0.85rem; }
+
+/* A thread: its opening message, the replies under it, and the reply button. */
+.chat-thread { padding: 4px 0 10px; border-bottom: 1px solid var(--border); }
+.chat-thread:last-child { border-bottom: 0; }
+.chat-replies { list-style: none; margin: 0; padding: 0 0 0 30px; border-left: 2px solid var(--border); margin-left: 16px; }
+.chat-reply .chat-avatar { flex: 0 0 26px; width: 26px; height: 26px; font-size: 0.78rem; }
+.chat-reply .chat-bubble { padding: 6px 10px; }
+.chat-edited { font-size: 0.75rem; font-style: italic; }
+/* An author's own controls: quiet until the message is hovered or focused. */
+.chat-own-actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; opacity: 0; transition: opacity 0.12s; }
+.chat-msg:hover .chat-own-actions,
+.chat-own-actions:focus-within { opacity: 1; }
+.chat-link {
+    border: 0; background: none; padding: 0; cursor: pointer;
+    font-size: 0.78rem; color: var(--muted); text-decoration: underline;
+}
+.chat-link:hover { color: var(--text); }
+.chat-link-danger:hover { color: #b02a1f; }
+.chat-edit-composer { margin-top: 8px; }
+.chat-edit-composer .chat-surface { min-height: 44px; }
+.chat-reply-btn { margin-left: 44px; }
+.chat-reply-composer { margin-left: 44px; }
+.chat-reply-composer .chat-surface { min-height: 44px; }
+
+.chat-composer { margin-top: 12px; }
+.chat-toolbar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; position: relative; margin-bottom: 6px; }
+.chat-btn {
+    border: 1px solid var(--border); background: #fff; border-radius: 6px;
+    min-width: 30px; height: 30px; padding: 0 8px; cursor: pointer; font-size: 0.9rem; line-height: 1;
+}
+.chat-btn:hover { background: var(--box); }
+.chat-surface {
+    min-height: 64px; max-height: 200px; overflow-y: auto; text-align: left;
+    cursor: text;
+}
+.chat-surface:empty::before { content: attr(data-placeholder); color: var(--muted); }
+.emoji-palette {
+    position: absolute; top: 34px; left: 0; z-index: 20; width: 260px;
+    background: #fff; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px; display: flex; flex-wrap: wrap; gap: 2px; box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+}
+.emoji-palette[hidden] { display: none; }
+.chat-avatar { position: relative; overflow: hidden; }
+.chat-avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.emoji-item { border: 0; background: none; cursor: pointer; font-size: 1.15rem; padding: 3px 5px; border-radius: 6px; }
+.emoji-item:hover { background: var(--box); }
+
+/* ------------------------------------------------- backup/restore progress ring */
+.bk-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(14, 14, 14, 0.55);
+}
+.bk-overlay.open { display: flex; }
+.bk-card {
+    background: var(--body-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 30px 34px;
+    width: min(90vw, 340px);
+    text-align: center;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+}
+/* The ring: an arc fills to --bk-deg over a track; a lighter arc rotates
+   so it still reads as "working" if a phase stalls. */
+.bk-ring {
+    position: relative;
+    width: 130px;
+    height: 130px;
+    margin: 0 auto 18px;
+    border-radius: 50%;
+    background:
+        conic-gradient(var(--brand) var(--bk-deg, 0deg), var(--box) 0);
+    transition: background 0.3s ease;
+}
+.bk-ring::before {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 3px solid transparent;
+    border-top-color: var(--brand);
+    opacity: 0.35;
+    animation: bk-spin 1s linear infinite;
+}
+.bk-ring-inner {
+    position: absolute;
+    inset: 14px;
+    background: var(--body-bg);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.bk-pct {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--text);
+}
+.bk-title {
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+}
+.bk-detail {
+    color: var(--muted);
+    font-size: 0.85rem;
+    min-height: 1.1em;
+}
+@keyframes bk-spin { to { transform: rotate(360deg); } }
+
+/* ------------------------------------------------- report audience typeahead */
+.ra-results {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    z-index: 40;
+    margin-top: 4px;
+    background: var(--body-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    max-height: 280px;
+    overflow-y: auto;
+}
+.ra-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 10px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--text);
+}
+.ra-item:last-child { border-bottom: 0; }
+.ra-item:hover, .ra-item.active { background: var(--box); }
+.ra-tag {
+    flex: 0 0 auto;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 2px 6px;
+    border-radius: 999px;
+    color: #fff;
+}
+.ra-tag-user  { background: var(--muted); }
+.ra-tag-group { background: var(--brand); }
+
+/* ------------------------------------------------- message recipient chips */
+.recipient-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+.recipient-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--box);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px 6px 3px 12px;
+    font-size: 0.85rem;
+}
+/* A whole cohort reads differently from one student, so it looks different. */
+.recipient-chip-group {
+    border-color: var(--brand);
+    font-weight: 600;
+}
+.recipient-chip-remove {
+    background: none;
+    border: 0;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0 4px;
+}
+.recipient-chip-remove:hover { color: var(--brand); }
+
+/* ------------------------------------------------------- status pills (badges) */
+.pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.pill-risk { background: var(--brand); color: #fff; }
+.pill-ok   { background: var(--box); color: var(--muted); }
+
+/* ------------------------------------------------------- in-course search */
+.course-search { margin: 0 0 22px; width: 100%; }
+.course-search-box {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: #fff;
+    border: 2px solid var(--brand);
+    border-radius: 16px;
+    padding: 10px 10px 10px 24px;
+    min-height: 64px;
+    box-shadow: 0 1px 2px rgba(14, 14, 14, 0.04), 0 4px 16px rgba(215, 17, 5, 0.10);
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.course-search-box:hover { box-shadow: 0 1px 2px rgba(14, 14, 14, 0.05), 0 6px 22px rgba(215, 17, 5, 0.16); }
+.course-search-box:focus-within {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 4px rgba(215, 17, 5, 0.18);
+}
+.course-search-icon { color: var(--brand); font-size: 1.5rem; }
+.course-search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-size: 1.2rem;
+    padding: 16px 2px;
+    color: var(--text);
+}
+.course-search-input::placeholder { color: var(--muted); }
+.course-search-submit {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--brand);
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    padding: 15px 28px;
+    font-size: 1.02rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    align-self: stretch;
+}
+.course-search-submit:hover { background: var(--brand-hover); }
+.course-search-submit .bi { font-size: 0.85rem; opacity: 0.85; }
+
+/* Results page */
+.search-result-list { display: flex; flex-direction: column; gap: 10px; }
+.search-result { margin: 0; }
+.search-result-link {
+    display: block;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: #fff;
+    color: var(--text);
+    text-decoration: none;
+    transition: border-color 0.15s, box-shadow 0.15s, transform 0.05s;
+}
+.search-result-link:hover {
+    border-color: var(--brand);
+    box-shadow: 0 2px 10px rgba(14, 14, 14, 0.06);
+    text-decoration: none;
+    color: var(--text);
+}
+.search-result-head {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-bottom: 5px;
+}
+.search-result-head .bi { font-size: 0.8rem; }
+.search-result-type { color: var(--brand); font-weight: 600; }
+.search-result-title { font-size: 1.02rem; font-weight: 600; color: var(--text); }
+.search-result-snippet {
+    margin-top: 5px;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+}
+.search-result-snippet mark,
+.search-result-title mark {
+    background: rgba(215, 17, 5, 0.16);
+    color: inherit;
+    padding: 0 1px;
+    border-radius: 2px;
+}
+.course-search-count { font-size: 0.92rem; }
+
+/* Term highlighted in a lesson after arriving from a search result. */
+mark.search-hl {
+    background: rgba(215, 17, 5, 0.20);
+    color: inherit;
+    padding: 1px 2px;
+    border-radius: 3px;
+    box-shadow: 0 0 0 0 rgba(215, 17, 5, 0.45);
+    animation: search-hl-pulse 1.6s ease-out 1;
+}
+@keyframes search-hl-pulse {
+    0%   { box-shadow: 0 0 0 6px rgba(215, 17, 5, 0.30); background: rgba(215, 17, 5, 0.38); }
+    100% { box-shadow: 0 0 0 0 rgba(215, 17, 5, 0.00); background: rgba(215, 17, 5, 0.20); }
+}
+@media (prefers-reduced-motion: reduce) {
+    mark.search-hl { animation: none; }
+}
+
+/* ------------------------------------------------------------------ glossary */
+/* A glossary term linked inside the lesson text, dotted underline. */
+a.glossary-term {
+    color: inherit;
+    text-decoration: none;
+    border-bottom: 1px dotted var(--brand);
+    cursor: help;
+}
+a.glossary-term:hover,
+a.glossary-term:focus {
+    color: var(--brand);
+    border-bottom-style: solid;
+    text-decoration: none;
+}
+
+/* The definition dialog: wider than a confirmation box, scrolls when long. */
+.glossary-modal .glossary-box { max-width: 620px; }
+.glossary-box-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.glossary-box-head .modal-title { margin: 0 0 10px; }
+.glossary-close {
+    background: transparent;
+    border: 0;
+    color: var(--muted);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+.glossary-close:hover { color: var(--brand); }
+.glossary-box-body {
+    max-height: min(60vh, 460px);
+    overflow-y: auto;
+    line-height: 1.6;
+    margin-bottom: 18px;
+    padding-right: 4px;
+}
+.glossary-box-body:focus { outline: none; }
+
+/* The full A to Z page. */
+.glossary-jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 14px 0 18px;
+}
+.glossary-jump a {
+    display: inline-block;
+    min-width: 28px;
+    text-align: center;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 0.85rem;
+}
+.glossary-jump a:hover { border-color: var(--brand); text-decoration: none; }
+.glossary-list dt {
+    font-weight: 600;
+    margin-top: 14px;
+    scroll-margin-top: 20px;
+}
+.glossary-list dt:target { color: var(--brand); }
+.glossary-list dd { margin: 4px 0 0; line-height: 1.6; }
+
+/* ------------------------------------------------------- course action row */
+/* Edit course, Glossary, and Discussion on one line. */
+.course-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 16px;
+}
+
+/* ---------------------------------------------------------------- flashcards */
+.glossary-list dt .glossary-save-form,
+.glossary-list dt .glossary-saved {
+    display: inline-block;
+    margin-left: 10px;
+    font-weight: normal;
+    font-size: 0.8rem;
+    vertical-align: middle;
+}
+.btn.btn-sm { padding: 3px 10px; font-size: 0.8rem; }
+
+.flashcard-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+
+.flashcard-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+}
+.flashcard {
+    position: relative;
+    background-color: var(--box);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 16px 12px;
+}
+.flashcard.is-flipped { border-color: var(--brand); }
+.flashcard-flip {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+}
+.flashcard-term { display: block; font-size: 1.1rem; font-weight: 600; }
+.flashcard-hint { display: block; margin-top: 4px; font-size: 0.8rem; color: var(--muted); }
+.flashcard-back {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    line-height: 1.55;
+    max-height: 260px;
+    overflow-y: auto;
+}
+.flashcard-meta { margin-top: 10px; font-size: 0.8rem; }
+.flashcard-notes { margin-top: 12px; }
+.flashcard-notes label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+.flashcard-actions { margin-top: 8px; }
+.flashcard-remove { position: absolute; top: 12px; right: 12px; margin: 0; }
+.flashcard-remove .btn { padding: 2px 8px; }
+
+/* ------------------------------------------------------------- leaderboard */
+/* A learner's own score: the dial, the tier, and the three parts it is made of. */
+.score-card { margin-bottom: 18px; }
+.score-headline {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-wrap: wrap;
+}
+/* The ring fills clockwise to the learner's percentage of the maximum. */
+.score-dial {
+    position: relative;
+    width: 132px;
+    height: 132px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: conic-gradient(var(--brand) calc(var(--score-pct) * 1%), var(--box) 0);
+}
+.score-dial::before {
+    content: "";
+    position: absolute;
+    inset: 10px;
+    border-radius: 50%;
+    background: var(--body-bg);
+}
+.score-value {
+    position: relative;
+    font-size: 2.1rem;
+    font-weight: 700;
+    line-height: 1;
+}
+.score-outof { position: relative; font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+.score-summary { flex: 1 1 220px; }
+.score-tier { margin: 0 0 4px; font-size: 1.15rem; font-weight: 600; color: var(--brand); }
+.score-rank { margin: 0 0 4px; }
+.score-window { margin: 0; font-size: 0.85rem; }
+
+.score-parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 18px;
+    margin-top: 22px;
+}
+.score-part-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 0.92rem;
+}
+.score-part-detail { margin: 6px 0 0; font-size: 0.82rem; }
+.score-explainer { margin: 16px 0 0; font-size: 0.85rem; }
+
+/* The board itself. */
+.leader-list { list-style: none; margin: 0; padding: 0; }
+.leader-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 8px;
+    background-color: var(--box);
+}
+.leader-row.is-me { border-color: var(--brand); background-color: #fff; }
+.leader-rank { font-weight: 700; color: var(--muted); min-width: 34px; }
+.leader-name { flex: 1 1 auto; font-weight: 600; }
+.leader-score { font-variant-numeric: tabular-nums; font-weight: 700; }
+/* The learner's own row when they are not on the board: set apart by a gap. */
+.leader-you { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 14px; }
+
+/* Headline figure on a dashboard or report card. */
+.stat { font-size: 1.8rem; font-weight: 700; margin: 4px 0 0; }
+.stat .muted { font-size: 0.9rem; font-weight: 400; }
+
+/* Two or three short number fields side by side in a settings form. */
+.settings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+}
+
+/* ---------------------------------------------------------------- badges */
+.badge-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+.badge-summary .stat { margin: 0 0 4px; }
+.badge-streak {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 0.9rem;
+}
+.badge-streak i { color: var(--brand); font-size: 1.4rem; }
+.badge-streak-count { font-size: 1.6rem; font-weight: 700; }
+
+.badge-heading { font-size: 1.1rem; margin: 22px 0 12px; }
+
+.badge-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 14px;
+}
+.badge-tile {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background-color: var(--box);
+}
+.badge-tile.is-earned {
+    background-color: #fff;
+    border-color: var(--badge-color);
+}
+/* The medal: full color once earned, drained while it is still locked. */
+.badge-medal {
+    flex: 0 0 auto;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    color: var(--muted);
+    background-color: #e9e9e9;
+    border: 2px solid transparent;
+}
+.badge-tile.is-earned .badge-medal {
+    color: #fff;
+    background-color: var(--badge-color);
+    border-color: var(--badge-color);
+}
+.badge-body { flex: 1 1 auto; min-width: 0; }
+.badge-name { margin: 0 0 2px; font-weight: 600; }
+.badge-blurb { margin: 0 0 8px; font-size: 0.85rem; }
+.badge-meta { margin: 6px 0 0; font-size: 0.8rem; }
+.badge-tier {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+}
+
+/* Compact strip of earned badges, for the dashboard and the leaderboard. */
+.badge-strip-card { margin-bottom: 18px; }
+.badge-strip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.badge-strip-head h3 { margin: 0; font-size: 1rem; }
+.badge-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.badge-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--badge-color);
+    color: var(--badge-color);
+    background-color: #fff;
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* The "you just earned this" banner. */
+.alert.badge-award {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.alert.badge-award .btn { margin-left: auto; }

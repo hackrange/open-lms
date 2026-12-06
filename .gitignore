@@ -1,0 +1,50 @@
+# Secrets and runtime state (never commit)
+persistent/config/config.php
+persistent/config/.sensitive
+persistent/backups/
+persistent/images/
+persistent/logs/
+src/web/config/config.php
+src/web/config/logs/
+
+# Per-deployment compose override (host port, domain) written by the installer
+docker-compose.override.yml
+
+# Dependencies
+src/web/vendor/
+composer.lock
+# The application lock IS tracked: every build installs the exact versions that
+# were audited, instead of whatever is newest on the day of the build.
+!src/web/composer.lock
+
+# Logs and OS cruft
+*.log
+.DS_Store
+
+# Course authoring workspace: source HTML/PDF/media and one-time import scripts
+# used to build the lessons. The lessons live in the database at runtime and this
+# is never copied into the image, so it is kept out of the app repo.
+course_build/
+
+# Root-level working notes and planning docs: only README.md stays in the repo
+/*.md
+!/README.md
+
+# Local tooling and working brief (not published)
+docs/coding-standards.md
+labs/.env
+labs/guac-tls/certs/
+labs/guacamole/initdb/
+
+# Generated at runtime by the LMS lab internet-access-rule sync (node-local state)
+labs/aptproxy/lab.d/rules.conf
+# Broker-written backup of the last ruleset that parsed (see /net-rules).
+labs/aptproxy/lab.d/.rules.conf.last
+*.env
+.env
+*.token
+*token*.env
+lms-pve-broker.env
+labs/kvm/**/*.env
+labs/kvm/etc/
+# Built into the image by a pinned multi-stage stage; never vendored here.

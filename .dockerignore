@@ -1,0 +1,13 @@
+.git
+persistent/config/config.php
+persistent/config/.sensitive
+persistent/backups
+persistent/images
+persistent/logs
+**/vendor
+**/node_modules
+*.log
+
+# noVNC self-hosts pako (zlib) under vendor/; keep it in the image despite **/vendor above
+!src/web/assets/js/novnc/vendor
+!src/web/assets/js/novnc/vendor/**
