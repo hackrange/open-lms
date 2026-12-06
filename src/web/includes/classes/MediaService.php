@@ -131,8 +131,12 @@ final class MediaService
         }
         $token = (string) ($media['public_id'] ?? '');
         if (!preg_match('/^[0-9a-f]{32}$/', $token)) {
-            $token = bin2hex(random_bytes(16));
-            Database::run('UPDATE media_assets SET public_id = ? WHERE id = ?', [$token, (int) $media['id']]);
+            // The row passed in may be stale; never replace an id already issued.
+            Database::run(
+                "UPDATE media_assets SET public_id = ? WHERE id = ? AND (public_id IS NULL OR public_id = '')",
+                [bin2hex(random_bytes(16)), (int) $media['id']]
+            );
+            $token = (string) Database::run('SELECT public_id FROM media_assets WHERE id = ?', [(int) $media['id']])->fetchColumn();
         }
         return $token;
     }

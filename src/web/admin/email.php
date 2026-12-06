@@ -41,7 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'ms_secret'     => $_POST['ms_secret'] ?? '',
             'ms_sender'     => $_POST['ms_sender'] ?? '',
         ]);
-        $notice = 'Email settings saved.';
+        $fromIn = trim((string) ($_POST['from_email'] ?? ''));
+        if ($fromIn !== '' && !filter_var($fromIn, FILTER_VALIDATE_EMAIL)) {
+            $error = 'The From address is not a valid email address. It was not changed; the other settings were saved.';
+        } else {
+            $notice = 'Email settings saved.';
+        }
     }
 
     if ($action === 'send_test') {
@@ -53,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         Settings::set('notifications_enabled', !empty($_POST['notifications_enabled']) ? '1' : '0');
         // Only an http(s) address may become the base of emailed links.
         $baseIn = rtrim(trim((string) ($_POST['app_base_url'] ?? '')), '/');
-        if ($baseIn === '' || (preg_match('~^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?$~', $baseIn) && strlen($baseIn) <= 255)) {
+        if ($baseIn === '' || (preg_match('#^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?$#', $baseIn) && strlen($baseIn) <= 255)) {
             Settings::set('app_base_url', $baseIn);
         } else {
             $error = 'The site address must start with http:// or https:// and contain only a host name and path. It was not changed.';

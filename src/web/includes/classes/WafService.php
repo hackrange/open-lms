@@ -524,11 +524,6 @@ final class WafService
             }
             $lines[] = '';
         }
-        // A site reached by IP address (the default until a host name is set)
-        // would log this warning on every request.
-        $lines[] = '# "Host header is a numeric IP address" is normal for an install without a host name.';
-        $lines[] = 'SecRuleRemoveById 920350';
-        $lines[] = '';
         return implode("\n", $lines) . "\n";
     }
 
