@@ -127,23 +127,6 @@ http_access allow port_kali-mirrors dom_kali-mirrors
 RULES
 fi
 
-# ------------------------------------------- 3c. Host firewall allow-list ------
-# Only on a node that also runs the LMS and the Proxmox exam broker; a pure
-# lab node has no /etc/host-firewall and skips this.
-FW_ALLOW=/etc/host-firewall/allow_all.txt
-if [ -f "$FW_ALLOW" ]; then
-    if ! grep -q '^10\.100\.200\.0/24' "$FW_ALLOW"; then
-        log "Allow-listing the LMS pve-net (10.100.200.0/24) on the host firewall..."
-        cat >> "$FW_ALLOW" <<'FWRULE'
-
-# --- LMS container -> host Proxmox exam broker (port 9440). Pinned subnet of
-# --- the compose "pve-net" network, which only the LMS joins.
-10.100.200.0/24
-FWRULE
-    fi
-    [ -x /etc/host-firewall/fw-apply.sh ] && /etc/host-firewall/fw-apply.sh --force >/dev/null 2>&1 || true
-fi
-
 # ------------------------------------------------------ 4. TLS cert for guac ---
 if [ ! -f guac-tls/certs/tls.crt ]; then
     log "Generating self-signed TLS cert for the Guacamole front..."
