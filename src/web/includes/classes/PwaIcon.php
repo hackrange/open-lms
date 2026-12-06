@@ -55,7 +55,6 @@ final class PwaIcon
         ob_start();
         imagepng($im, null, 9);
         $png = (string) ob_get_clean();
-        imagedestroy($im);
 
         return $png;
     }
@@ -75,7 +74,6 @@ final class PwaIcon
         $sw = imagesx($src);
         $sh = imagesy($src);
         if ($sw < 1 || $sh < 1) {
-            imagedestroy($src);
             return false;
         }
 
@@ -90,7 +88,6 @@ final class PwaIcon
             0, 0,
             $dw, $dh, $sw, $sh
         );
-        imagedestroy($src);
 
         return true;
     }

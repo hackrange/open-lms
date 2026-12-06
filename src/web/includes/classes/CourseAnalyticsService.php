@@ -99,7 +99,7 @@ final class CourseAnalyticsService
     public static function avgHoursToComplete(int $courseId, ?array $userIds = null): ?float
     {
         $v = Database::run(
-            'SELECT AVG(TIMESTAMPDIFF(HOUR, e.enrolled_at, cc.completed_at))
+            'SELECT AVG(TIMESTAMPDIFF(SECOND, e.enrolled_at, cc.completed_at)) / 3600
              FROM course_completions cc
              JOIN enrollments e ON e.user_id = cc.user_id AND e.course_id = cc.course_id
              WHERE cc.course_id = ? AND cc.completed_at >= e.enrolled_at'

@@ -154,7 +154,6 @@ final class LabIdentityService
         $body   = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $err    = curl_error($ch);
-        curl_close($ch);
 
         if ($body === false || $status >= 300) {
             error_log('lab identity: ' . ($err !== '' ? $err : 'HTTP ' . $status . ' ' . substr((string) $body, 0, 200)));

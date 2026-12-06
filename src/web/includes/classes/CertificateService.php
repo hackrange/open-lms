@@ -278,9 +278,6 @@ final class CertificateService
         imagepng($canvas);
         $png = (string) ob_get_clean();
 
-        imagedestroy($src);
-        imagedestroy($layer);
-        imagedestroy($canvas);
 
         return 'data:image/png;base64,' . base64_encode($png);
     }

@@ -34,7 +34,7 @@ final class Auth
         }
 
         $user = Database::run(
-            'SELECT id, username, email, full_name, is_active, email_verified, must_change_password,
+            'SELECT id, username, email, full_name, first_name, last_name, is_active, email_verified, must_change_password,
                     totp_enabled, preferred_language, auth_source, sso_link, sessions_valid_after
              FROM users WHERE id = ? AND is_active = 1',
             [(int) $userId]

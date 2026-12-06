@@ -500,6 +500,11 @@ final class WafService
             }
             $lines[] = '';
         }
+        // A site reached by IP address (the default until a host name is set)
+        // would log this warning on every request.
+        $lines[] = '# "Host header is a numeric IP address" is normal for an install without a host name.';
+        $lines[] = 'SecRuleRemoveById 920350';
+        $lines[] = '';
         return implode("\n", $lines) . "\n";
     }
 
@@ -834,7 +839,11 @@ final class WafService
         }
         // CIDR
         if (preg_match('~^([0-9a-fA-F:.]+)/(\d{1,3})$~', $ip, $m)) {
-            return filter_var($m[1], FILTER_VALIDATE_IP) !== false && (int) $m[2] <= 128;
+            // The prefix must fit the address family, or the generated rule fails to load.
+            if (filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return (int) $m[2] <= 32;
+            }
+            return filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false && (int) $m[2] <= 128;
         }
         return false;
     }

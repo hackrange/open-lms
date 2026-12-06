@@ -84,45 +84,16 @@ RUN apt-get update \
  && chmod +x /home/student/Desktop/firefox.desktop \
  && chown -R student:student /home/student/Desktop
 
-# Packet analysis tools.  NET_RAW is dropped, so labs read a baked capture
-# (or a pipe fed from it) instead of sniffing.
+# Packet analysis tools: Wireshark (GUI), tshark and tcpdump (CLI).
 RUN echo "wireshark-common wireshark-common/install-setuid boolean false" | debconf-set-selections \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       wireshark tshark tcpdump python3 libglib2.0-bin \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-COPY captures/incident.pcap /home/student/captures/incident.pcap
-COPY lab-pacer.py /usr/local/bin/lab-pacer
-COPY lab-sniff.sh /usr/local/bin/lab-sniff
 COPY lab-desktop-setup.sh /usr/local/bin/lab-desktop-setup
-# extcap: adds a "Lab Incident Network" interface that replays the capture.
-COPY lab-incident-extcap.py /usr/libexec/wireshark/extcap/lab-incident
-RUN chmod +x /usr/libexec/wireshark/extcap/lab-incident \
- && chmod +x /usr/local/bin/lab-pacer /usr/local/bin/lab-sniff /usr/local/bin/lab-desktop-setup \
- && chown -R student:student /home/student/captures \
- # Menu launchers: one opens the capture for analysis, one replays it live.
- && printf '%s\n' \
-      '[Desktop Entry]' 'Type=Application' 'Name=Open Incident Capture' \
-      'Comment=Analyze the training capture in Wireshark' \
-      'Exec=wireshark /home/student/captures/incident.pcap' \
-      'Icon=wireshark' 'Terminal=false' 'Categories=Network;' \
-      > /usr/share/applications/lab-open-capture.desktop \
- && printf '%s\n' \
-      '[Desktop Entry]' 'Type=Application' 'Name=Live Capture (simulated)' \
-      'Comment=Replay the training capture into Wireshark as live traffic' \
-      'Exec=/usr/local/bin/lab-sniff' \
-      'Icon=wireshark' 'Terminal=false' 'Categories=Network;' \
-      > /usr/share/applications/lab-live-capture.desktop \
- # Same launcher on the Desktop.
- && printf '%s\n' \
-      '[Desktop Entry]' 'Type=Application' 'Name=Live Capture (simulated)' \
-      'Comment=Replay the training capture into Wireshark as live traffic' \
-      'Exec=/usr/local/bin/lab-sniff' \
-      'Icon=wireshark' 'Terminal=false' 'Categories=Network;' \
-      > /home/student/Desktop/lab-live-capture.desktop \
- && chmod +x /home/student/Desktop/lab-live-capture.desktop \
- && chown -R student:student /home/student/Desktop \
+RUN chmod +x /usr/local/bin/lab-desktop-setup \
+ && mkdir -p /home/student/Desktop && chown -R student:student /home/student/Desktop \
  # Show desktop icons and pre-trust the launchers at login.
  && printf '%s\n' \
       '[Desktop Entry]' 'Type=Application' 'Name=Lab Desktop Setup' \
@@ -144,9 +115,7 @@ RUN if [ -n "${KALI_TOOLS}" ]; then \
     fi
 
 COPY entrypoint.sh /usr/local/bin/lab-entrypoint
-# Root's ~/captures resolves too, for learners who run 'sudo -i'.
-RUN chmod +x /usr/local/bin/lab-entrypoint \
- && ln -sfn /home/student/captures /root/captures
+RUN chmod +x /usr/local/bin/lab-entrypoint
 
 # vi is vim-tiny in compatible mode by default, where backspace misbehaves.
 # nano reads a pasted LF as ^J (Justify), so rebind it.

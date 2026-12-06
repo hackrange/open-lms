@@ -50,6 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 AssessmentService::gradeAnswer($subId, (int) $answerId, (float) $pts, $fb);
             }
             AssessmentService::finalizeGrade($subId, $uid);
+            // Grading can be the learner's last step.
+            CertificateService::recordIfComplete((int) $sub['user_id'], $course);
             $notice = 'Grade saved.';
         }
     }
@@ -60,6 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($sub && (int) $sub['lesson_id'] === $lessonId) {
             $set = AssessmentService::setScore($subId, (float) ($_POST['score'] ?? 0), $uid);
             CertificateService::revokeIfIncomplete((int) $sub['user_id'], $course);
+            CertificateService::recordIfComplete((int) $sub['user_id'], $course);
             $notice = 'Grade updated to ' . rtrim(rtrim(number_format($set, 2), '0'), '.') . '.';
         }
     }

@@ -135,7 +135,7 @@ require __DIR__ . '/../includes/layout/auth-header.php';
     <div class="alert alert-info">Local sign-in is disabled.</div>
 <?php endif; ?>
 
-<?php if ($localEnabled): ?>
+<?php if ($localEnabled && (bool) \Lms\Config::get('auth.signup.enabled', false)): ?>
 <p style="text-align:center; margin-top:18px;">
     New here? <a href="/auth/signup.php">Create an account</a>
 </p>

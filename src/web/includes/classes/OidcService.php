@@ -567,7 +567,6 @@ final class OidcService
         $resp = curl_exec($ch);
         $err  = curl_error($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
         if ($resp === false || $code >= 400) {
             throw new \RuntimeException('HTTP request to Microsoft failed (' . ($err !== '' ? $err : (string) $code) . ').');
         }

@@ -285,7 +285,6 @@ final class MailService
         $response = curl_exec($ch);
         $status   = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error    = curl_error($ch);
-        curl_close($ch);
         return [$status, $response === false ? null : (string) $response, $error];
     }
 
@@ -299,7 +298,8 @@ final class MailService
         ?array $sender = null
     ): bool {
         if (!self::isEnabled()) {
-            error_log('[mail disabled] To: ' . $toEmail . ' Subject: ' . $subject . ' Body: ' . strip_tags($htmlBody));
+            // The body can carry reset links and one-time codes, so it is not logged.
+            error_log('[mail disabled] To: ' . $toEmail . ' Subject: ' . $subject);
             return true;
         }
 

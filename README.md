@@ -89,9 +89,11 @@ curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh 
 
 The first build takes 5 to 15 minutes. When it finishes, the installer prints the
 address and the **admin password** (user name `admin`). The password is shown on
-screen once and is not written to the install log; save it, sign in, and change
-it from the gear icon at the top right, under **Change password**. If you lose it, run
-`sudo bash /data/docker/lms/pass_reset.sh -u admin`.
+screen once and is not written to the install log, so save it. The first sign-in
+takes you straight to your profile page, and nothing else opens until you choose a
+new password there. If you lose the password, run
+`sudo bash /data/docker/lms/pass_reset.sh -u admin` (it asks you to confirm, then
+prints a new one).
 
 | Option | What it does |
 |---|---|
@@ -105,8 +107,8 @@ it from the gear icon at the top right, under **Change password**. If you lose i
 | `--version <ref>` | Git branch or tag to install (default `main`). |
 | `--commit <sha>` | Refuse to build anything except this exact 40-character commit. |
 | `--upgrade` | Upgrade an existing install. This is already what happens when one is found. |
-| `--re-install` | Delete the existing install **and all of its data**, then install fresh. Asks you to type `DELETE`. |
-| `--yes` | Never prompt. |
+| `--re-install` | Delete the existing install **and all of its data**, then install fresh. Asks you to type `DELETE`, unless `--yes` is also given. |
+| `--yes` | Never prompt. With `--re-install` this also skips the `DELETE` confirmation. |
 
 Environment variables: `LMS_DIR` (install directory, default `/data/docker/lms`),
 `LMS_REPO_URL` (clone from a fork or mirror), `LMS_COMMIT` (same as `--commit`),

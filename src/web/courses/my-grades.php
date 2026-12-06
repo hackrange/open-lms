@@ -90,6 +90,7 @@ $scoreColor = static function (?bool $passed): string {
                 </div>
             </div>
 
+            <div style="overflow-x:auto;">
             <table style="width:100%; margin-top:14px; border-collapse:collapse;">
                 <tr style="text-align:left; border-bottom:2px solid var(--border);">
                     <th style="padding:6px 0;">Assessment</th>
@@ -153,6 +154,7 @@ $scoreColor = static function (?bool $passed): string {
                     </tr>
                 <?php endforeach; ?>
             </table>
+            </div>
         </div>
     <?php endforeach; ?>
 <?php endif; ?>

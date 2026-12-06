@@ -47,7 +47,8 @@ if ($mode !== 'review') {
            . '</strong> (' . e((string) $pct) . '%)';
         $pass = (int) ($content['pass_score'] ?? 0);
         if ($pass > 0) {
-            echo $pct >= $pass ? ' &middot; Passed' : ' &middot; Not passed';
+            // Compare the exact percent: the rounded one can cross the pass mark.
+            echo ($max > 0 && ($score / $max * 100) >= $pass) ? ' &middot; Passed' : ' &middot; Not passed';
         }
         echo '</div>';
     } else {

@@ -45,6 +45,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Security::requireCsrf();
     $action = (string) ($_POST['action'] ?? '');
 
+    // Audit every Lockdown change. Only non-secret fields are recorded.
+    if (preg_match('/^[a-z_]{1,40}$/', $action)) {
+        $auditBits = [];
+        foreach (['mode', 'positive_mode', 'learn', 'ip', 'uri', 'match_type', 'directive', 'label', 'id', 'active'] as $k) {
+            if (isset($_POST[$k]) && is_scalar($_POST[$k])) {
+                $auditBits[] = $k . '=' . mb_substr(preg_replace('/[^\x20-\x7E]/', '?', (string) $_POST[$k]), 0, 80);
+            }
+        }
+        \Lms\AuditLog::record('lockdown_' . $action, $actorId, 'lockdown', null, implode(' ', $auditBits));
+    }
+
     if ($action === 'set_mode') {
         WafService::setEngineMode((string) ($_POST['mode'] ?? 'DetectionOnly'));
         WafService::generate();

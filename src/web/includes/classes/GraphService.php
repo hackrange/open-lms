@@ -98,7 +98,6 @@ final class GraphService
         $body = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $type = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-        curl_close($ch);
         if ($body === false || $code !== 200
             || !in_array(strtolower(trim(explode(';', $type)[0])), ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], true)) {
             return null;
@@ -303,7 +302,6 @@ final class GraphService
             $resp = curl_exec($ch);
             $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $err  = curl_error($ch);
-            curl_close($ch);
             if ($resp === false || $code >= 400) {
                 throw new \RuntimeException('Attachment upload failed: ' . ($err !== '' ? $err : ('HTTP ' . $code)));
             }
@@ -380,7 +378,6 @@ final class GraphService
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $type = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
         $err  = curl_error($ch);
-        curl_close($ch);
         if ($body === false || $code !== 200) {
             error_log('Graph binary read failed (' . ($err !== '' ? $err : 'HTTP ' . $code) . '): ' . $path);
             return null;
@@ -437,7 +434,6 @@ final class GraphService
         $resp = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err  = curl_error($ch);
-        curl_close($ch);
 
         if ($resp === false) {
             throw new \RuntimeException('Graph request failed: ' . $err);
@@ -466,7 +462,6 @@ final class GraphService
         $resp = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err  = curl_error($ch);
-        curl_close($ch);
         if ($resp === false || $code >= 400) {
             throw new \RuntimeException($err !== '' ? $err : ('HTTP ' . $code . ': ' . (string) $resp));
         }

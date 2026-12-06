@@ -175,8 +175,9 @@ final class Acl
             return;
         }
         $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
-        // Allowed: the profile page, signing out, and the logo.
-        if (in_array($script, ['/profile.php', '/auth/logout.php', '/saml/sls.php', '/branding.php'], true)) {
+        // Allowed: the profile page, signing out, the logo, and the page's own background polls.
+        if (in_array($script, ['/profile.php', '/auth/logout.php', '/saml/sls.php', '/branding.php',
+                '/heartbeat.php', '/nav-unread.php', '/push-pending.php'], true)) {
             return;
         }
         if (self::isNavigationRequest()) {
