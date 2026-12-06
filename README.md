@@ -451,6 +451,22 @@ any of this yourself.
 - `kali-lab-gui` is a full desktop (Kali Linux with the Xfce desktop). Copy this
   for a point-and-click lab.
 
+The images under `labs/images/` are test images taken from a real install. They
+are there as working examples and a starting point, not as course material:
+
+| Image | What it is | Built by the installer |
+|---|---|---|
+| `kali-lab-ssh` | Kali Linux terminal lab | Yes |
+| `kali-lab-gui` | Kali Linux desktop lab (Xfce) | Yes |
+| `rocky-lab-ssh` | Rocky Linux terminal lab | No, build it yourself |
+| `rocky-ansible-control`, `rocky-ansible-node` | Control node and managed nodes for a group lab (needs Sysbox) | No, build them yourself |
+| `guacd` | The remote desktop gateway the lab node itself runs, not a lab | Yes |
+
+To build one the installer skips, run `docker build -t <name>:latest labs/images/<name>`
+on every lab node (build `rocky-ansible-node` before `rocky-ansible-control`,
+which is made from it). No courses or course-specific labs are included in this
+repository; build your own images for your own lessons the same way.
+
 **Step 1. Connect to the lab node.** From your computer:
 
 ```bash
