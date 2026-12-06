@@ -65,6 +65,10 @@ detection log beside the searchable, exportable audit log. Rules are generated
 to the persistent volume and applied by a privileged watcher that validates the
 config before reloading, so a bad rule can never take the site down.
 
+A summary of the security review of this release, written for auditors and
+other reviewers, is in [docs/security-review-summary.docx](docs/security-review-summary.docx).
+Report a security problem privately to the maintainers, not in a public issue.
+
 ## Install (one line)
 
 You need a server running **Ubuntu 22.04 LTS or later** (24.04 and 26.04 are

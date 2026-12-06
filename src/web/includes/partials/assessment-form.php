@@ -162,7 +162,9 @@ if (isset($activeSubmissionId)) {
     if (!form) { return; }
     // Another tab may have replaced the session's token since this page loaded.
     window.lmsFreshToken = function () {
-        return fetch('/heartbeat.php', { credentials: 'same-origin' })
+        var opts = { credentials: 'same-origin' };
+        if (window.AbortSignal && AbortSignal.timeout) { opts.signal = AbortSignal.timeout(4000); }
+        return fetch('/heartbeat.php', opts)
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (data) {
                 var field = form.querySelector('input[name="csrf_token"]');
@@ -170,10 +172,17 @@ if (isset($activeSubmissionId)) {
             })
             .catch(function () { /* submit with the token we have */ });
     };
-    var fresh = false;
+    var fresh = false, pending = false, sent = false;
     form.addEventListener('submit', function (ev) {
-        if (fresh) { return; }
+        if (fresh && !sent) {
+            sent = true;
+            // Lets the learner try again if the request never reaches the server.
+            setTimeout(function () { fresh = false; pending = false; sent = false; }, 10000);
+            return;
+        }
         ev.preventDefault();
+        if (pending || sent) { return; }
+        pending = true;
         var by = ev.submitter;
         window.lmsFreshToken().then(function () {
             fresh = true;
