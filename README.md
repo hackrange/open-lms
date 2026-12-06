@@ -71,7 +71,7 @@ run `sudo`. The installer adds everything else that is missing: Docker Engine,
 the Compose and Buildx plugins, git, and (if you ask for them) nginx and certbot.
 
 ```bash
-curl -fsSL https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh | sudo bash
 ```
 
 Run like that in a terminal, it asks a few questions (port, reverse proxy, host
@@ -79,11 +79,11 @@ name, HTTPS). To answer up front instead, put options after `bash -s --`:
 
 ```bash
 # Public site with HTTPS from Let's Encrypt (the usual choice)
-curl -fsSL https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh \
   | sudo bash -s -- --tls --domain lms.example.com --email you@example.com
 
 # Only the app on a port of this server, no proxy, no questions
-curl -fsSL https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh \
   | sudo bash -s -- --port 8080 --no-nginx --yes
 ```
 
@@ -140,8 +140,8 @@ The one-line form trusts the download. To verify it first, download the script
 and its published SHA-256 checksum, compare, then run it:
 
 ```bash
-curl -fsSLO https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh
-curl -fsSLO https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh.sha256
+curl -fsSLO https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh.sha256
 sha256sum -c install.sh.sha256      # must print: install.sh: OK
 sudo bash install.sh
 ```
@@ -166,7 +166,7 @@ Run the installer again. When it finds an existing install it **upgrades in
 place** and never re-installs:
 
 ```bash
-curl -fsSL https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh | sudo bash
 ```
 
 It fetches the newest code for the version you are on, builds the new image
@@ -184,7 +184,7 @@ after that only new or changed idempotent migrations in
 ## Re-install (start over)
 
 ```bash
-curl -fsSL https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh | sudo bash -s -- --re-install
+curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh | sudo bash -s -- --re-install
 ```
 
 This **permanently deletes** every account, course, grade, uploaded file and
@@ -196,7 +196,7 @@ media is not saved. If you only want the newest version, use the upgrade above.
 ## Manual install
 
 ```bash
-sudo git clone https://git.hackrange.com/trice/open-lms.git /data/docker/lms
+sudo git clone https://github.com/hackrange/open-lms.git /data/docker/lms
 cd /data/docker/lms
 sudo git checkout main
 # The compose file joins a network shared with the optional live-lab stack.

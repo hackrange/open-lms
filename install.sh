@@ -5,10 +5,10 @@
 # Author: Tim Rice
 #
 # Usage:
-#   curl -fsSL https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh | sudo bash
 #
 # Options go after "bash -s --" (see --help for the full list):
-#   curl -fsSL https://git.hackrange.com/trice/open-lms/-/raw/main/install.sh \
+#   curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh \
 #     | sudo bash -s -- --tls --domain lms.example.com --email you@example.com
 #
 #   - Fresh server: installs Docker and the LMS, optionally nginx with TLS.
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 # --------------------------------------------------------------------- config
-REPO_URL="${LMS_REPO_URL:-https://git.hackrange.com/trice/open-lms.git}"
+REPO_URL="${LMS_REPO_URL:-https://github.com/hackrange/open-lms.git}"
 INSTALL_DIR="${LMS_DIR:-/data/docker/lms}"
 DEFAULT_VERSION="main"
 DEFAULT_PORT="8080"
