@@ -99,7 +99,7 @@ final class NodeTls
     }
 
     /** As ensureProxyCert, for any proxied backend's https:// base and pin. */
-    public static function ensureCertFor(string $base, ?string $fingerprint): bool
+    public static function ensureCertFor(string $base, ?string $fingerprint, ?callable $issuers = null): bool
     {
         $pin  = self::normalize((string) $fingerprint);
         $name = self::proxyCertName($base);
@@ -107,9 +107,19 @@ final class NodeTls
             return false;
         }
         $file = self::PROXY_CERT_DIR . '/' . $name . '.pem';
+        $leaf = self::PROXY_CERT_DIR . '/' . $name . '.leaf';
         if (is_file($file)) {
-            $have = @openssl_x509_fingerprint((string) @file_get_contents($file), 'sha256');
-            if (is_string($have) && hash_equals($pin, strtolower($have))) {
+            $stored = (string) @file_get_contents($file);
+            $have   = @openssl_x509_fingerprint($stored, 'sha256');
+            if (is_string($have) && hash_equals($pin, strtolower($have))
+                && @openssl_x509_verify($stored, $stored) === 1) {
+                return false;
+            }
+            // The trust file holds the issuer when the pinned certificate is not self-signed.
+            $pinned = is_file($leaf) ? (string) @file_get_contents($leaf) : '';
+            $have   = $pinned !== '' ? @openssl_x509_fingerprint($pinned, 'sha256') : false;
+            if (is_string($have) && hash_equals($pin, strtolower($have))
+                && @openssl_x509_verify($pinned, $stored) === 1) {
                 return false;
             }
         }
@@ -142,12 +152,79 @@ final class NodeTls
         if (!is_dir(self::PROXY_CERT_DIR)) {
             @mkdir(self::PROXY_CERT_DIR, 0755, true);
         }
+        // Apache trusts a certificate only through a self-signed one, so a
+        // certificate issued by a private CA is trusted through that CA.
+        $trust = $pem;
+        if (@openssl_x509_verify($pem, $pem) !== 1) {
+            $trust = null;
+            foreach ($issuers !== null ? (array) $issuers($pin) : [] as $ca) {
+                if (is_string($ca) && @openssl_x509_verify($pem, $ca) === 1
+                    && @openssl_x509_verify($ca, $ca) === 1) {
+                    $clean = '';
+                    $x509  = @openssl_x509_read($ca);
+                    if ($x509 !== false && openssl_x509_export($x509, $clean)) {
+                        $trust = $clean;
+                        break;
+                    }
+                }
+            }
+            if ($trust === null) {
+                return false;
+            }
+            if (!self::writeCert($leaf, $pem)) {
+                return false;
+            }
+        } else {
+            @unlink($leaf);
+        }
+        return self::writeCert($file, $trust);
+    }
+
+    private static function writeCert(string $file, string $pem): bool
+    {
         $tmp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
         if (@file_put_contents($tmp, $pem, LOCK_EX) === false) {
             return false;
         }
         @chmod($tmp, 0644);
         return @rename($tmp, $file);
+    }
+
+    /** Pin a Proxmox server's console certificate for the proxy. */
+    public static function ensurePveCert(array $pve, ?string $pveHost = null): bool
+    {
+        $base = self::pveConsoleBase((string) ($pveHost ?? $pve['pve_host'] ?? ''));
+        return self::ensureCertFor($base, $pve['console_fingerprint'] ?? null,
+            static fn (string $pin): array => self::pveIssuers($base, $pve, $pin));
+    }
+
+    /**
+     * CA certificates a Proxmox server reports for itself, read over a
+     * connection that accepts only the pinned certificate.
+     *
+     * @return array<int, string>
+     */
+    private static function pveIssuers(string $base, array $pve, string $pin): array
+    {
+        $node  = (string) ($pve['pve_node'] ?? '');
+        $token = (string) (Encryption::decrypt((string) ($pve['pve_token_enc'] ?? '')) ?? '');
+        if ($base === '' || $token === '' || preg_match('/\A[A-Za-z0-9][A-Za-z0-9-]{0,62}\z/', $node) !== 1
+            || strpbrk($token, "\r\n") !== false) {
+            return [];
+        }
+        $ctx = stream_context_create([
+            'http' => ['header' => 'Authorization: PVEAPIToken=' . $token . "\r\n", 'timeout' => 10, 'ignore_errors' => true],
+            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false, 'peer_fingerprint' => ['sha256' => $pin]],
+        ]);
+        $body = @file_get_contents($base . '/api2/json/nodes/' . $node . '/certificates/info', false, $ctx);
+        $rows = is_string($body) ? (json_decode($body, true)['data'] ?? null) : null;
+        $out  = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (is_array($row) && is_string($row['pem'] ?? null) && strlen($row['pem']) < 16384) {
+                $out[] = $row['pem'];
+            }
+        }
+        return $out;
     }
 
     /** Sync the proxy's certificate folder with the lab nodes; reload Apache on change. */
@@ -173,10 +250,11 @@ final class NodeTls
                 continue;
             }
             $keep[$name . '.pem'] = true;
-            $changed = self::ensureCertFor($base, $pin) || $changed;
+            $keep[$name . '.leaf'] = true;
+            $changed = self::ensurePveCert($pve) || $changed;
         }
         foreach ((array) @scandir(self::PROXY_CERT_DIR) as $f) {
-            if (is_string($f) && str_ends_with($f, '.pem') && !isset($keep[$f])) {
+            if (is_string($f) && (str_ends_with($f, '.pem') || str_ends_with($f, '.leaf')) && !isset($keep[$f])) {
                 $changed = @unlink(self::PROXY_CERT_DIR . '/' . $f) || $changed;
             }
         }

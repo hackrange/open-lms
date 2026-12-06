@@ -32,7 +32,7 @@ final class PveConsole
             return null;
         }
         // The proxy needs the pinned Proxmox certificate before it will connect.
-        if (NodeTls::ensureCertFor(NodeTls::pveConsoleBase((string) $c['pve_host']), $node['console_fingerprint'] ?? null)) {
+        if (is_array($node) && NodeTls::ensurePveCert($node, (string) $c['pve_host'])) {
             WafService::requestReload();
         }
         $backend = $c['pve_host'] . '/api2/json/nodes/' . $c['node']
