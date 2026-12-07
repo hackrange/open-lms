@@ -16,6 +16,11 @@ use OneLogin\Saml2\Utils as SamlUtils;
 
 final class SamlService
 {
+    /** Seconds a sign-in started here may take at the IdP. */
+    private const REQUEST_TTL = 600;
+
+    private const REQUEST_COOKIE = 'lms_saml_req';
+
     public static function config(): array
     {
         $row = Database::run('SELECT * FROM saml_config WHERE id = 1')->fetch();
@@ -90,6 +95,7 @@ final class SamlService
                 'wantAssertionsSigned'  => true,
                 'wantMessagesSigned'    => true,
                 'wantNameId'            => true,
+                'rejectUnsolicitedResponsesWithInResponseTo' => true,
                 'requestedAuthnContext' => false,
                 'signatureAlgorithm'    => 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
                 'digestAlgorithm'       => 'http://www.w3.org/2001/04/xmlenc#sha256',
@@ -107,7 +113,13 @@ final class SamlService
     /** Begin SP-initiated login. Redirects to the IdP and exits. */
     public static function login(?string $returnTo = null): void
     {
-        self::auth()->login($returnTo ?? self::baseUrl() . '/index.php');
+        $auth = self::auth();
+        $url  = $auth->login($returnTo ?? self::baseUrl() . '/index.php', [], false, false, true);
+        $exp  = time() + self::REQUEST_TTL;
+        self::setRequestCookie(Encryption::encrypt((string) json_encode(['id' => $auth->getLastRequestID(), 'exp' => $exp])), $exp);
+        header('Location: ' . $url, true, 302);
+        header('Cache-Control: no-store');
+        exit;
     }
 
     /** Whether the IdP has a Single Logout endpoint configured. */
@@ -180,8 +192,13 @@ final class SamlService
      */
     public static function processAcs(): array
     {
+        $requestId = self::takeRequestId();
+        if ($requestId === null && empty(self::config()['allow_idp_initiated'])) {
+            AuditLog::record('saml_error', null, null, null, 'response without a matching sign-in request');
+            return ['status' => 'error', 'message' => 'Single sign-on was not started here. Sign in again from the sign-in page.'];
+        }
         $auth = self::auth();
-        $auth->processResponse();
+        $auth->processResponse($requestId);
 
         $errors = $auth->getErrors();
         if (!empty($errors)) {
@@ -194,24 +211,26 @@ final class SamlService
 
         // Replay protection: reject an assertion id that was already consumed.
         $assertionId = (string) $auth->getLastAssertionId();
-        if ($assertionId !== '') {
-            Database::run('DELETE FROM saml_used_assertions WHERE expires_at < NOW()');
-            $noa     = $auth->getLastAssertionNotOnOrAfter();
-            // UTC, like every stored datetime; the purge above compares with NOW().
-            $expires = $noa ? gmdate('Y-m-d H:i:s', (int) $noa) : gmdate('Y-m-d H:i:s', time() + 900);
-            try {
-                Database::run(
-                    'INSERT INTO saml_used_assertions (assertion_id, expires_at) VALUES (?, ?)',
-                    [$assertionId, $expires]
-                );
-            } catch (\Throwable $e) {
-                if ($e->getCode() === '23000' || stripos($e->getMessage(), 'duplicate') !== false) {
-                    AuditLog::record('saml_replay', null, null, null, 'assertion id reuse');
-                    return ['status' => 'error', 'message' => 'This single sign-on response has already been used.'];
-                }
-                // Other DB error: the assertion is already validated, so log and continue.
-                AuditLog::record('saml_error', null, null, null, 'replay-cache: ' . $e->getMessage());
+        if ($assertionId === '') {
+            return ['status' => 'error', 'message' => 'Single sign-on failed.'];
+        }
+        Database::run('DELETE FROM saml_used_assertions WHERE expires_at < NOW()');
+        $noa     = $auth->getLastAssertionNotOnOrAfter();
+        // UTC, like every stored datetime; the purge above compares with NOW().
+        $expires = $noa ? gmdate('Y-m-d H:i:s', (int) $noa) : gmdate('Y-m-d H:i:s', time() + 900);
+        try {
+            Database::run(
+                'INSERT INTO saml_used_assertions (assertion_id, expires_at) VALUES (?, ?)',
+                [$assertionId, $expires]
+            );
+        } catch (\Throwable $e) {
+            if ($e->getCode() === '23000' || stripos($e->getMessage(), 'duplicate') !== false) {
+                AuditLog::record('saml_replay', null, null, null, 'assertion id reuse');
+                return ['status' => 'error', 'message' => 'This single sign-on response has already been used.'];
             }
+            // Without a replay record the assertion could be used twice: refuse.
+            error_log('SAML replay cache: ' . $e->getMessage());
+            return ['status' => 'error', 'message' => 'Single sign-on failed.'];
         }
 
         $attrs  = $auth->getAttributes();
@@ -373,5 +392,37 @@ final class SamlService
             $name = $base . (++$n);
         }
         return $name;
+    }
+
+    /**
+     * The AuthnRequest id this browser is waiting on, or null. Single use.
+     */
+    private static function takeRequestId(): ?string
+    {
+        $raw = (string) ($_COOKIE[self::REQUEST_COOKIE] ?? '');
+        if ($raw === '') {
+            return null;
+        }
+        self::setRequestCookie('', time() - 3600);
+        $json = Encryption::decrypt($raw);
+        $data = $json !== null ? json_decode($json, true) : null;
+        if (!is_array($data) || !is_string($data['id'] ?? null) || $data['id'] === ''
+            || (int) ($data['exp'] ?? 0) < time()) {
+            return null;
+        }
+        return $data['id'];
+    }
+
+    /** The IdP posts back cross-site, so the cookie needs SameSite=None (and Secure). */
+    private static function setRequestCookie(string $value, int $expires): void
+    {
+        $https = Security::isHttps();
+        setcookie(self::REQUEST_COOKIE, $value, [
+            'expires'  => $expires,
+            'path'     => '/saml/',
+            'secure'   => $https,
+            'httponly' => true,
+            'samesite' => $https ? 'None' : 'Lax',
+        ]);
     }
 }

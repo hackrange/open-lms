@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Database::run(
                 'UPDATE saml_config SET is_enabled = ?, idp_entity_id = ?, idp_sso_url = ?, idp_slo_url = ?,
                         idp_certificate = ?, group_attribute = ?, attribute_mapping = ?, auto_activate = ?,
-                        default_role = ? WHERE id = 1',
+                        allow_idp_initiated = ?, default_role = ? WHERE id = 1',
                 [
                     !empty($_POST['is_enabled']) ? 1 : 0,
                     trim((string) ($_POST['idp_entity_id'] ?? '')),
@@ -57,6 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $groupAttr,
                     $attrMapping,
                     !empty($_POST['auto_activate']) ? 1 : 0,
+                    !empty($_POST['allow_idp_initiated']) ? 1 : 0,
                     // Making single sign-on create administrators is an administrator's call.
                     in_array($_POST['default_role'] ?? 'student',
                         Acl::isAdmin((int) Acl::requireAuth()['id']) ? ['student', 'instructor', 'admin'] : ['student', 'instructor'], true)

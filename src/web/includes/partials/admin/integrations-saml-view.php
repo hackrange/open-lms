@@ -65,6 +65,13 @@ use Lms\SamlService;
                 Activate new users automatically
             </label></div>
         </div>
+        <div class="form-group">
+            <label style="font-weight:normal;">
+                <input type="checkbox" name="allow_idp_initiated" value="1" <?= !empty($samlConfig['allow_idp_initiated']) ? 'checked' : '' ?>>
+                Accept sign-in started at the identity provider (app portal tiles)
+            </label>
+            <p class="muted" style="margin:4px 0 0; font-size:0.85rem;">Leave off unless users open this site from the IdP portal. When off, a response is accepted only if it answers a sign-in started here.</p>
+        </div>
 
         <fieldset style="border:1px solid var(--border); border-radius:var(--radius); padding:12px 16px; margin:12px 0;">
             <legend style="padding:0 6px; font-size:0.9rem;"><i class="bi bi-unlock"></i> Local sign-in and break-glass</legend>
