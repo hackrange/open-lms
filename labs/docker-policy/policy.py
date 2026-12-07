@@ -390,7 +390,7 @@ def decide(method, target, body_bytes):
 # ---- connection handling ----------------------------------------------------
 def deny(conn, status=403, message="denied by the lab Docker policy"):
     payload = json.dumps({"message": message}).encode()
-    reason = {400: "Bad Request", 403: "Forbidden", 413: "Payload Too Large"}.get(status, "Error")
+    reason = {400: "Bad Request", 403: "Forbidden", 404: "Not Found", 413: "Payload Too Large"}.get(status, "Error")
     head = (f"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n"
             f"Content-Length: {len(payload)}\r\nConnection: close\r\n\r\n").encode()
     try:
@@ -472,7 +472,14 @@ def handle(conn, peer):
         upgrade = "upgrade" in hmap
         if reasons and upgrade:
             reasons.append("upgrade on a refused request")
-        decision = "allow" if not reasons else ("deny" if ENFORCE else "would_deny")
+        # A container that is already gone is Docker's 404, not a policy refusal.
+        gone = reasons == ["container not found"]
+        if not reasons:
+            decision = "allow"
+        elif gone:
+            decision = "not_found"
+        else:
+            decision = "deny" if ENFORCE else "would_deny"
         event = {"peer": peer, "method": method, "path": target.split("?", 1)[0],
                  "decision": decision}
         if reasons:
@@ -481,7 +488,10 @@ def handle(conn, peer):
             event.update(summary)
         log(event)
         if reasons and ENFORCE:
-            deny(conn)
+            if gone:
+                deny(conn, 404, "No such container")
+            else:
+                deny(conn)
             return
 
         out = [f"{method} {fwd_target} {version}"]
