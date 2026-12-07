@@ -74,37 +74,38 @@ A summary of the security review of this release, written for auditors and
 other reviewers, is in [docs/security-review-summary.docx](docs/security-review-summary.docx).
 Report a security problem privately to the maintainers, not in a public issue.
 
-## Install (one line)
+## Install
 
 You need a server running **Ubuntu 22.04 LTS or later** (24.04 and 26.04 are
 tested), 2 CPU cores, 4 GB of memory and 20 GB of free disk, and a user that can
 run `sudo`. The installer adds everything else that is missing: Docker Engine,
 the Compose and Buildx plugins, git, and (if you ask for them) nginx and certbot.
 
+Download the installer and its SHA-256 checksum, check them, then run it:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh | sudo bash
+curl -fsSLO https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh.sha256
+sha256sum -c install.sh.sha256      # must print: install.sh: OK
+sudo bash install.sh
 ```
 
 Run like that in a terminal, it asks a few questions (port, reverse proxy, host
-name, HTTPS). To answer up front instead, put options after `bash -s --`:
+name, HTTPS). To answer up front instead, put options after `install.sh`:
 
 ```bash
 # Public site with HTTPS from Let's Encrypt (the usual choice)
-curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh \
-  | sudo bash -s -- --tls --domain lms.example.com --email you@example.com
+sudo bash install.sh --tls --domain lms.example.com --email you@example.com
 
 # Only the app on a port of this server, no proxy, no questions
-curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh \
-  | sudo bash -s -- --port 8080 --no-nginx --yes
+sudo bash install.sh --port 8080 --no-nginx --yes
 ```
 
-The first build takes 5 to 15 minutes. When it finishes, the installer prints the
-address and the **admin password** (user name `admin`). The password is shown on
-screen once and is not written to the install log, so save it. The first sign-in
-takes you straight to your profile page, and nothing else opens until you choose a
-new password there. If you lose the password, run
-`sudo bash /data/docker/lms/pass_reset.sh -u admin` (it asks you to confirm, then
-prints a new one).
+Read `install.sh` before you run it as root. The checksum catches a damaged or
+altered download, but it comes from the same place as the script, so it cannot
+protect you from a change made in the repository itself. To build only code you
+have reviewed, pass `--commit <sha>` with the 40-character commit you checked;
+the installer refuses to build anything else.
 
 | Option | What it does |
 |---|---|
@@ -147,17 +148,7 @@ must send `X-Forwarded-Proto: https` and pass WebSocket upgrades (the live lab
 console needs them). `deploy/nginx/lms.your-domain.com.conf` is a hardened
 sample.
 
-### Check the installer before you run it
-
-The one-line form trusts the download. To verify it first, download the script
-and its published SHA-256 checksum, compare, then run it:
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh
-curl -fsSLO https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh.sha256
-sha256sum -c install.sh.sha256      # must print: install.sh: OK
-sudo bash install.sh
-```
+### What the installer checks
 
 The installer also protects the rest of the chain:
 
@@ -175,11 +166,12 @@ Maintainers: after editing `install.sh`, refresh the checksum with
 
 ## Upgrade
 
-Run the installer again. When it finds an existing install it **upgrades in
-place** and never re-installs:
+Download and check a fresh copy of the installer as in [Install](#install), then
+run it again. When it finds an existing install it **upgrades in place** and
+never re-installs:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh | sudo bash
+sudo bash install.sh
 ```
 
 It fetches the newest code for the version you are on, builds the new image
@@ -196,8 +188,10 @@ after that only new or changed idempotent migrations in
 
 ## Re-install (start over)
 
+Download and check the installer as in [Install](#install), then:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hackrange/open-lms/main/install.sh | sudo bash -s -- --re-install
+sudo bash install.sh --re-install
 ```
 
 This **permanently deletes** every account, course, grade, uploaded file and
