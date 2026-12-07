@@ -183,7 +183,7 @@ require __DIR__ . '/../includes/layout/header.php';
 <div class="alert alert-warning">
     <i class="bi bi-exclamation-triangle"></i>
     A restore <strong>replaces all current data</strong> with the contents of the backup. This affects every user.
-    A pre-restore snapshot is taken automatically so a mistake can be undone. Backups contain sensitive data
+    Before anything is replaced, the backup is checked and a snapshot of the current data is saved and checked; if either check fails the restore does not start, and if the database cannot be loaded the snapshot is put back. Backups contain sensitive data
     (including encrypted secrets and password hashes); keep downloaded files secure. A database-only (.sql) backup
     does not include uploaded media; a full (.tar.gz) backup includes the media library and branding files.
 </div>

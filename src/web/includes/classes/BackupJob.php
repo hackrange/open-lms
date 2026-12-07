@@ -24,8 +24,9 @@ final class BackupJob
     private const BANDS = [
         'create'       => ['dump' => [0, 100]],
         'create_full'  => ['dump' => [0, 40], 'package' => [40, 90], 'finalize' => [90, 99]],
-        'restore_sql'  => ['snapshot' => [0, 15], 'restore' => [15, 92], 'migrate' => [92, 100]],
-        'restore_full' => ['snapshot' => [0, 20], 'extract' => [20, 28], 'restore' => [28, 80], 'migrate' => [80, 86], 'restore_files' => [86, 100]],
+        'restore_sql'  => ['check' => [0, 3], 'snapshot' => [3, 15], 'restore' => [15, 92], 'migrate' => [92, 100], 'rollback' => [92, 99]],
+        'restore_full' => ['check' => [0, 2], 'extract' => [2, 12], 'snapshot' => [12, 30], 'verify' => [30, 35], 'restore' => [35, 80],
+                           'migrate' => [80, 86], 'restore_files' => [86, 100], 'rollback' => [86, 99]],
     ];
 
     public static function dir(): string
@@ -185,39 +186,93 @@ final class BackupJob
         $archive = substr($name, -7) === '.tar.gz';
         $prog    = self::progress($token, $archive ? 'restore_full' : 'restore_sql');
 
-        // Safety net: save the current state before it is overwritten (a full
-        // archive for a full restore).
-        $prog('snapshot', 0, 1, 'Creating safety snapshot');
-        $pre = $dir . '/lms_prerestore_' . $stamp . ($archive ? '.tar.gz' : '.sql');
-        if ($archive) {
-            $svc->dumpArchive($pre, $fileDirs, $keyFp);
-        } else {
-            $svc->dump($pre);
+        // Nothing live changes until the chosen backup and a snapshot of the
+        // current state have both passed their checks.
+        $prog('check', 0, 1, 'Checking the backup');
+        $need = (int) filesize($target) * 2 + ($archive ? $svc->dirBytes($fileDirs) : 0) + 268435456;
+        $free = @disk_free_space($dir);
+        if ($free !== false && $free < $need) {
+            throw new \RuntimeException('Not enough free disk space for a safe restore: about '
+                . round($need / 1073741824, 1) . ' GB needed, ' . round($free / 1073741824, 1) . ' GB free. Nothing was changed.');
         }
-        @chmod($pre, 0600);
-        $prog('snapshot', 1, 1, 'Safety snapshot saved');
-
-        if ($archive) {
-            $info    = $svc->restoreArchive($target, $fileDirs, $prog);
-            $applied = (int) ($info['migrations'] ?? 0);
-            $parts   = [];
-            foreach (($info['files'] ?? []) as $label => $count) {
-                $parts[] = $count . ' ' . $label;
+        $pre      = $dir . '/lms_prerestore_' . $stamp . ($archive ? '.tar.gz' : '.sql');
+        $undoSql  = $archive ? $dir . '/.undo_' . $token . '.sql' : $pre;
+        $unpacked = null;
+        try {
+            if ($archive) {
+                $unpacked = $svc->unpackArchive($target, $prog);
+                $sqlFile  = $unpacked . '/database.sql';
+            } else {
+                $svc->checkSql($target);
+                $sqlFile = $target;
             }
-            $fileMsg = $parts !== [] ? ' Files restored: ' . implode(', ', $parts) . '.' : '';
-            $mf      = $info['manifest'] ?? null;
-            $keyMsg  = (is_array($mf) && !empty($mf['key_fingerprint']) && $mf['key_fingerprint'] !== $keyFp)
-                ? ' WARNING: this backup was made on an instance with a different encryption key, so encrypted secrets'
-                  . ' (TOTP seeds, SAML and SCIM keys) will not decrypt until this instance is configured with the source'
-                  . ' encryption key. Local password logins are unaffected.'
-                : '';
-            $summary = 'Full restore complete from ' . $name . ' (' . $applied . ' migration file(s) re-applied).' . $fileMsg
-                . ' A pre-restore snapshot was saved as ' . basename($pre) . '.' . $keyMsg;
-        } else {
-            $svc->restore($target, $prog);
+
+            $prog('snapshot', 0, 1, 'Creating safety snapshot');
+            if ($archive) {
+                $svc->dumpArchive($pre, $fileDirs, $keyFp, '', null, $undoSql);
+                @chmod($undoSql, 0600);
+                $prog('verify', 0, 1, 'Checking the safety snapshot');
+                $svc->checkArchive($pre);
+            } else {
+                $svc->dump($pre);
+                $svc->checkSql($pre);
+            }
+            @chmod($pre, 0600);
+            $prog('snapshot', 1, 1, 'Safety snapshot saved');
+        } catch (\Throwable $e) {
+            if ($unpacked !== null) {
+                $svc->discardUnpacked($unpacked);
+            }
+            if ($archive) {
+                @unlink($undoSql);
+            }
+            @unlink($pre);
+            throw new \RuntimeException('Nothing was changed. ' . Security::publicError($e));
+        }
+
+        try {
+            try {
+                $svc->restore($sqlFile, $prog);
+            } catch (\Throwable $e) {
+                error_log('Restore failed, putting the snapshot back: ' . $e->getMessage());
+                $prog('rollback', 0, 1, 'Putting the previous data back');
+                try {
+                    $svc->restore($undoSql);
+                } catch (\Throwable $e2) {
+                    error_log('Snapshot could not be put back: ' . $e2->getMessage());
+                    throw new \RuntimeException('The database restore failed and the previous data could not be put back automatically.'
+                        . ' Restore the snapshot ' . basename($pre) . ' to recover.');
+                }
+                throw new \RuntimeException('The database in ' . $name . ' could not be loaded (' . Security::publicError($e)
+                    . '). The previous data was put back; nothing was changed.');
+            }
             $applied = $svc->applySqlUpdates($prog);
-            $summary = 'Restore complete from ' . $name . ' (' . $applied . ' migration file(s) re-applied).'
-                . ' A pre-restore snapshot was saved as ' . basename($pre) . '.';
+
+            if ($archive) {
+                $parts = [];
+                foreach ($svc->restoreUnpackedFiles((string) $unpacked, $fileDirs, $prog) as $label => $count) {
+                    $parts[] = $count . ' ' . $label;
+                }
+                $fileMsg = $parts !== [] ? ' Files restored: ' . implode(', ', $parts) . '.' : '';
+                $mf      = $svc->unpackedManifest((string) $unpacked);
+                $keyMsg  = (is_array($mf) && !empty($mf['key_fingerprint']) && $mf['key_fingerprint'] !== $keyFp)
+                    ? ' WARNING: this backup was made on an instance with a different encryption key, so encrypted secrets'
+                      . ' (TOTP seeds, SAML and SCIM keys) will not decrypt until this instance is configured with the source'
+                      . ' encryption key. Local password logins are unaffected.'
+                    : '';
+                $summary = 'Full restore complete from ' . $name . ' (' . $applied . ' migration file(s) re-applied).' . $fileMsg
+                    . ' A pre-restore snapshot was saved as ' . basename($pre) . '.' . $keyMsg;
+            } else {
+                $summary = 'Restore complete from ' . $name . ' (' . $applied . ' migration file(s) re-applied).'
+                    . ' A pre-restore snapshot was saved as ' . basename($pre) . '.';
+            }
+        } finally {
+            if ($unpacked !== null) {
+                $svc->discardUnpacked($unpacked);
+            }
+            if ($archive) {
+                @unlink($undoSql);
+            }
         }
         AuditLog::record('backup_restore', $uid, 'backup', null, $name);
         return $summary;

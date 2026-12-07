@@ -4,7 +4,7 @@
  * shell exec is disabled).
  *
  * Two shapes: a plain .sql dump via dump()/restore(), and a portable .tar.gz
- * (database, persistent files, manifest) via dumpArchive()/restoreArchive().
+ * (database, persistent files, manifest) via dumpArchive()/unpackArchive().
  * DEFINER clauses are stripped. Restore is same-key: the manifest carries a
  * fingerprint of the encryption key so a restore can warn on a mismatch.
  *
@@ -259,8 +259,9 @@ final class BackupService
      * and a manifest. Files are streamed in, not copied to a temp location.
      *
      * @param array<string,string> $fileDirs label => absolute directory path
+     * @param ?string $keepSql also save the plain database dump to this path
      */
-    public function dumpArchive(string $tgzPath, array $fileDirs, string $keyFingerprint, string $appVersion = '', ?callable $progress = null): void
+    public function dumpArchive(string $tgzPath, array $fileDirs, string $keyFingerprint, string $appVersion = '', ?callable $progress = null, ?string $keepSql = null): void
     {
         @set_time_limit(0);
         @ini_set('memory_limit', '-1');
@@ -277,6 +278,10 @@ final class BackupService
 
         try {
             $this->dump($sqlTmp, $progress);
+            $this->checkSql($sqlTmp);
+            if ($keepSql !== null && !@copy($sqlTmp, $keepSql)) {
+                throw new \RuntimeException('Could not save the database copy.');
+            }
 
             // Count files first for a real percentage.
             $totalFiles = 0;
@@ -331,14 +336,64 @@ final class BackupService
     }
 
     /**
-     * Restore a .tar.gz archive from dumpArchive(): replay the database,
-     * re-apply migrations, and merge the files back (archived files win;
-     * others are left untouched).
-     *
-     * @param array<string,string> $fileDirs label => absolute target directory
-     * @return array{manifest:?array,migrations:int,files:array<string,int>}
+     * Refuse a dump that is cut short or is not an LMS database, before
+     * anything is dropped.
      */
-    public function restoreArchive(string $tgzPath, array $fileDirs, ?callable $progress = null): array
+    public function checkSql(string $filePath): void
+    {
+        $size = is_file($filePath) ? (int) filesize($filePath) : 0;
+        $fp   = $size > 0 ? @fopen($filePath, 'rb') : false;
+        if (!$fp) {
+            throw new \RuntimeException('The database dump is empty or unreadable.');
+        }
+        $tables = 0;
+        $users  = false;
+        while (($line = fgets($fp)) !== false) {
+            if (strncmp($line, 'CREATE TABLE', 12) === 0) {
+                $tables++;
+                $users = $users || preg_match('/^CREATE TABLE (IF NOT EXISTS )?`users`/', $line) === 1;
+            }
+        }
+        fseek($fp, max(0, $size - 4096));
+        $tail = (string) stream_get_contents($fp);
+        fclose($fp);
+
+        // Every complete dump ends by restoring session settings or with a completion note.
+        if (!preg_match('/(@OLD_[A-Z_]+\s*(\*\/)?\s*;|-- Dump completed[^\n]*)\s*$/', $tail)) {
+            throw new \RuntimeException('The database dump is cut short: it does not end the way a complete dump does.');
+        }
+        if ($tables === 0 || !$users) {
+            throw new \RuntimeException('The database dump does not hold an LMS database (no users table).');
+        }
+    }
+
+    /** Refuse an archive that cannot be read to its end or lacks its parts. */
+    public function checkArchive(string $tgzPath): void
+    {
+        if (!is_file($tgzPath) || filesize($tgzPath) === 0) {
+            throw new \RuntimeException('The archive is empty.');
+        }
+        try {
+            // The manifest is written last, so finding it proves the archive is whole.
+            $arch = new \PharData($tgzPath);
+            $ok   = isset($arch['database.sql']) && isset($arch['manifest.json']);
+            unset($arch);
+        } catch (\Throwable $e) {
+            error_log('Archive check failed: ' . $e->getMessage());
+            $ok = false;
+        }
+        if (!$ok) {
+            throw new \RuntimeException('The archive is damaged or incomplete.');
+        }
+    }
+
+    /**
+     * Extract a .tar.gz archive from dumpArchive() into a temporary folder
+     * and check its database dump. Nothing live is touched.
+     *
+     * @return string the temporary folder; pass it to discardUnpacked() when done
+     */
+    public function unpackArchive(string $tgzPath, ?callable $progress = null): string
     {
         @set_time_limit(0);
         @ini_set('memory_limit', '-1');
@@ -348,61 +403,101 @@ final class BackupService
         if (!@mkdir($tmp, 0700, true)) {
             throw new \RuntimeException('Could not create a temporary restore directory.');
         }
-
         try {
             if ($progress) {
                 $progress('extract', 0, 1, 'Extracting archive');
             }
-            $arch = new \PharData($tgzPath);
-            $arch->extractTo($tmp, null, true);
-            unset($arch);
+            try {
+                $arch = new \PharData($tgzPath);
+                $arch->extractTo($tmp, null, true);
+                unset($arch);
+            } catch (\Throwable $e) {
+                error_log('Archive extract failed: ' . $e->getMessage());
+                throw new \RuntimeException('The archive is damaged or incomplete.');
+            }
+            if (!is_file($tmp . '/database.sql')) {
+                throw new \RuntimeException('The archive does not contain a database.sql file.');
+            }
+            $this->checkSql($tmp . '/database.sql');
             if ($progress) {
                 $progress('extract', 1, 1, 'Extracting archive');
             }
+        } catch (\Throwable $e) {
+            $this->rrmdir($tmp);
+            throw $e;
+        }
+        return $tmp;
+    }
 
-            $manifest = null;
-            if (is_file($tmp . '/manifest.json')) {
-                $decoded  = json_decode((string) file_get_contents($tmp . '/manifest.json'), true);
-                $manifest = is_array($decoded) ? $decoded : null;
+    /** The manifest of an unpacked archive, or null when it has none. */
+    public function unpackedManifest(string $tmp): ?array
+    {
+        $decoded = is_file($tmp . '/manifest.json')
+            ? json_decode((string) file_get_contents($tmp . '/manifest.json'), true) : null;
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /**
+     * Merge the files of an unpacked archive back (archived files win; others
+     * are left untouched).
+     *
+     * @param array<string,string> $fileDirs label => absolute target directory
+     * @return array<string,int> label => files restored
+     */
+    public function restoreUnpackedFiles(string $tmp, array $fileDirs, ?callable $progress = null): array
+    {
+        $totalFiles = 0;
+        foreach ($fileDirs as $label => $dstDir) {
+            $src = $tmp . '/files/' . $label;
+            if (is_string($dstDir) && is_dir($src)) {
+                $totalFiles += $this->countFiles($src);
             }
-
-            $sqlFile = $tmp . '/database.sql';
-            if (!is_file($sqlFile)) {
-                throw new \RuntimeException('The archive does not contain a database.sql file.');
+        }
+        $doneFiles = 0;
+        $onFile = $progress ? function () use (&$doneFiles, $totalFiles, $progress): void {
+            $doneFiles++;
+            if ($doneFiles === $totalFiles || $doneFiles % 20 === 0) {
+                $progress('restore_files', $doneFiles, max(1, $totalFiles), 'Restoring files');
             }
-            $this->restore($sqlFile, $progress);
-            $migrations = $this->applySqlUpdates($progress);
+        } : null;
 
-            $totalFiles = 0;
-            foreach ($fileDirs as $label => $dstDir) {
-                $src = $tmp . '/files/' . $label;
-                if (is_string($dstDir) && is_dir($src)) {
-                    $totalFiles += $this->countFiles($src);
+        $restored = [];
+        foreach ($fileDirs as $label => $dstDir) {
+            $src = $tmp . '/files/' . $label;
+            if (is_string($dstDir) && is_dir($src)) {
+                if (!is_dir($dstDir)) {
+                    @mkdir($dstDir, 0755, true);
                 }
+                $restored[$label] = $this->copyDirInto($src, $dstDir, $onFile);
             }
-            $doneFiles = 0;
-            $onFile = $progress ? function () use (&$doneFiles, $totalFiles, $progress): void {
-                $doneFiles++;
-                if ($doneFiles === $totalFiles || $doneFiles % 20 === 0) {
-                    $progress('restore_files', $doneFiles, max(1, $totalFiles), 'Restoring files');
-                }
-            } : null;
+        }
+        return $restored;
+    }
 
-            $restored = [];
-            foreach ($fileDirs as $label => $dstDir) {
-                $src = $tmp . '/files/' . $label;
-                if (is_string($dstDir) && is_dir($src)) {
-                    if (!is_dir($dstDir)) {
-                        @mkdir($dstDir, 0755, true);
-                    }
-                    $restored[$label] = $this->copyDirInto($src, $dstDir, $onFile);
-                }
-            }
-
-            return ['manifest' => $manifest, 'migrations' => $migrations, 'files' => $restored];
-        } finally {
+    /** Remove a folder made by unpackArchive(). */
+    public function discardUnpacked(string $tmp): void
+    {
+        if (preg_match('#/\.restore_[a-f0-9]{12}$#', $tmp) === 1) {
             $this->rrmdir($tmp);
         }
+    }
+
+    /** Bytes used by the files under the given directories. */
+    public function dirBytes(array $dirs): int
+    {
+        $bytes = 0;
+        foreach ($dirs as $dir) {
+            if (!is_string($dir) || !is_dir($dir)) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $item) {
+                if ($item->isFile()) {
+                    $bytes += (int) $item->getSize();
+                }
+            }
+        }
+        return $bytes;
     }
 
     /** Count the files (not directories) under $dir, recursively. */
