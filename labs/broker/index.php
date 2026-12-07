@@ -22,7 +22,7 @@
 declare(strict_types=1);
 
 $SECRET     = (string) (getenv('BROKER_SECRET') ?: '');
-$DOCKER     = rtrim((string) (getenv('DOCKER_HOST') ?: 'http://socket-proxy:2375'), '/');
+$DOCKER     = rtrim((string) (getenv('DOCKER_HOST') ?: 'http://docker-policy:2375'), '/');
 $LAB_NET    = (string) (getenv('LAB_NET') ?: 'lab-net');
 $EGRESS_NET = (string) (getenv('EGRESS_NET') ?: 'lab-egress');
 $APT_NET    = (string) (getenv('APT_NET') ?: 'lab-aptnet');
@@ -92,7 +92,7 @@ function imageWantsSystemd(string $image): bool
     return is_array($labels) && ($labels['lab.init'] ?? '') === 'systemd';
 }
 
-/** Call the Docker Engine API through the socket-proxy. Returns [status, body]. */
+/** Call the Docker Engine API through docker-policy. Returns [status, body]. */
 function docker(string $method, string $path, ?array $body = null): array
 {
     global $DOCKER;

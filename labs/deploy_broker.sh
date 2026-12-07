@@ -76,7 +76,7 @@ if [ "$NEED_DOCKER_RESTART" = 1 ]; then
         log "Removing the existing stack so its networks are renumbered..."
         docker compose -f docker-compose.labs.yml -f docker-compose.remote.yml down 2>/dev/null || true
     fi
-    for n in guac-net lab-egress lab-net sockproxy-net lab-aptnet \
+    for n in guac-net lab-egress lab-net sockproxy-net dockerapi-net lab-aptnet \
              $(docker network ls --filter name=anslab- -q 2>/dev/null); do
         docker network rm "$n" >/dev/null 2>&1 || true
     done
@@ -108,7 +108,7 @@ log "Creating networks..."
 for n in guac-net lab-egress; do
     docker network inspect "$n" >/dev/null 2>&1 || docker network create "$n" >/dev/null
 done
-for n in lab-net sockproxy-net lab-aptnet; do
+for n in lab-net sockproxy-net dockerapi-net lab-aptnet; do
     docker network inspect "$n" >/dev/null 2>&1 || docker network create --internal "$n" >/dev/null
 done
 
